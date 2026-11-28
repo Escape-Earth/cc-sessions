@@ -30,7 +30,9 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" --json isDraft > draft.json; then
             node -e 'if (!JSON.parse(require("fs").readFileSync("draft.json")).isDraft) throw new Error("Release is already public")'
           else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CC Sessions $GITHUB_REF_NAME" --generate-notes --target "$GITHUB_SHA"
+            # 目标用标签本身。再传 commit SHA 时，如果该提交和默认分支之间改过 workflow，
+            # 只有 contents: write 的 GITHUB_TOKEN 创建 Release 会返回 403。
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CC Sessions $GITHUB_REF_NAME" --generate-notes
           fi
 
   build:
