@@ -8,7 +8,7 @@ Magpie 可作为主要行为参考，但其 DB-only retag 不能直接视为完�
 
 ## 固定版本与许可
 
-- cc-sessions 比较基线：[`8bdb72ec40465a8f49434638fdc3c326b42f9363`](https://github.com/ccpopy/cc-sessions/commit/8bdb72ec40465a8f49434638fdc3c326b42f9363)。
+- cc-sessions 比较基线：[`8bdb72ec40465a8f49434638fdc3c326b42f9363`](https://github.com/chaosluna/cc-sessions/commit/8bdb72ec40465a8f49434638fdc3c326b42f9363)。
 - Magpie 参考：[`1f99f6f0b54a0627be425c09af31260705c16857`](https://github.com/yetone/magpie/blob/1f99f6f0b54a0627be425c09af31260705c16857/internal/sessions/codex_provider.go)。许可 MIT，Copyright (c) 2026 yetone；完整声明保存在 `third_party_licenses/magpie-MIT.txt`。
 - 原生验证：OpenAI 官方 [`rust-v0.167.1`](https://github.com/openai/codex/releases/tag/rust-v0.167.1)，Linux x86_64 musl。
 - 兼容逻辑为独立实现，未移植 Magpie 对已加载会话的热改逻辑。保留 MIT 声明也便于后续参考与审查。

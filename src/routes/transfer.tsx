@@ -202,9 +202,7 @@ function ExportPanel({
 
   const scopeOptions = useMemo(() => {
     const scopes: SessionScopeFilter[] =
-      provider === "claude"
-        ? ["main", "subagent", "all"]
-        : ["main", "subagent", "archived", "all"];
+      ["main", "subagent", "archived", "all"];
     return scopes.map((scope) => ({
       value: scope,
       label:
@@ -513,20 +511,18 @@ function ExportPanel({
           </div>
           <Separator />
           <div className="flex flex-wrap items-center gap-3">
-            {provider !== "claude" && (
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="active-only"
-                  checked={activeOnly}
-                  onCheckedChange={setActiveOnly}
-                />
-                <Label htmlFor="active-only" className="text-xs">
-                  {provider === "codex"
-                    ? "导出全部时仅导出当前分支（分支记录）"
-                    : "导出全部时仅导出未归档会话"}
-                </Label>
-              </div>
-            )}
+            <div className="flex items-center gap-2">
+              <Switch
+                id="active-only"
+                checked={activeOnly}
+                onCheckedChange={setActiveOnly}
+              />
+              <Label htmlFor="active-only" className="text-xs">
+                {provider === "codex"
+                  ? "导出全部时仅导出当前分支（分支记录）"
+                  : "导出全部时仅导出未归档会话"}
+              </Label>
+            </div>
             <div className="ml-auto flex gap-1.5">
               <Button
                 size="sm"

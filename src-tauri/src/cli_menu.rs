@@ -1076,10 +1076,6 @@ fn print_convert_report(report: &ConvertReport) {
 }
 
 fn toggle_archived(ctx: &MenuContext, provider: &str, session: &SessionSummary) -> MenuResult<()> {
-    if provider == "claude" {
-        println!("Claude 会话不支持归档。");
-        return pause().map(|_| ());
-    }
     if provider == "cursor" && !session.resume_command.is_empty() {
         println!("cursor-agent 会话不支持归档（Cursor 本身没有这个状态）。");
         return pause().map(|_| ());
@@ -1640,9 +1636,7 @@ fn bundle_export(ctx: &MenuContext) -> MenuResult<()> {
 fn bundle_export_all(ctx: &MenuContext) -> MenuResult<()> {
     let provider = choose_concrete_provider()?;
     let out_dir = prompt_required("导出目录: ")?;
-    let active_only = if provider == "claude" {
-        false
-    } else if provider == "opencode" {
+    let active_only = if provider == "opencode" || provider == "claude" {
         confirm_default_no("是否只导出未归档会话？")?
     } else {
         confirm_default_no("是否只导出 active 会话？")?
@@ -1750,8 +1744,9 @@ fn repair_menu(ctx: &mut MenuContext) -> MenuResult<Flow> {
         println!("9. 家族分支管理");
         println!("10. Claude：GUI 会话列表修复");
         println!("11. Claude：history.jsonl 残留清理");
-        println!("12. 返回上一层");
-        println!("13. 返回主菜单");
+        println!("12. Claude：空对话清理");
+        println!("13. 返回上一层");
+        println!("14. 返回主菜单");
         println!("0. 退出");
 
         match prompt("请选择: ")?.as_str() {
@@ -1769,8 +1764,9 @@ fn repair_menu(ctx: &mut MenuContext) -> MenuResult<Flow> {
             },
             "10" => repair_claude_gui(ctx)?,
             "11" => repair_claude_history(ctx)?,
-            "12" => return Ok(Flow::Back),
-            "13" => return Ok(Flow::Main),
+            "12" => repair_claude_empty(ctx)?,
+            "13" => return Ok(Flow::Back),
+            "14" => return Ok(Flow::Main),
             "0" => return Ok(Flow::Exit),
             _ => {
                 println!("无效选择。");
@@ -1847,6 +1843,35 @@ fn repair_claude_history(ctx: &MenuContext) -> MenuResult<()> {
         "removed_rows={} dry_run={}",
         result.removed_rows, result.dry_run
     );
+    pause()?;
+    Ok(())
+}
+
+/// 删除没有任何用户或助手内容的 Claude 主会话。
+fn repair_claude_empty(ctx: &MenuContext) -> MenuResult<()> {
+    let report =
+        repair::diagnose_claude_empty_sessions(ctx.claude_dir.clone()).map_err(to_string)?;
+    println!("projects_root    {}", report.projects_root);
+    println!("scanned_sessions {}", report.scanned_sessions);
+    println!("empty_sessions   {}", report.empty_sessions.len());
+    if report.empty_sessions.is_empty() {
+        println!("暂未发现没有内容的 Claude 会话。");
+        return pause().map(|_| ());
+    }
+    for session in &report.empty_sessions {
+        println!("  {}  [{}]", session.session_id, session.project_dir);
+    }
+    if !confirm_default_no("是否删除这些空会话文件？此操作只影响本机会话文件，不可撤销。")?
+    {
+        return pause().map(|_| ());
+    }
+    let dry_run = choose_dry_run("清理空对话")?;
+    let result = repair::prune_claude_empty_sessions(ctx.claude_dir.clone(), dry_run, None)
+        .map_err(to_string)?;
+    println!("deleted={} dry_run={}", result.deleted, result.dry_run);
+    for error in result.errors {
+        println!("error {error}");
+    }
     pause()?;
     Ok(())
 }

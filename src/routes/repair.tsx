@@ -59,6 +59,7 @@ import {
   type ArchiveOriginBackfillReport,
   type DiagnosticReport,
   type FamilyIntegrityReport,
+  type ClaudeEmptyReport,
   type GuiVisibilityReport,
   type HistoryOrphanReport,
   type OrphanPruneReport,
@@ -1313,11 +1314,14 @@ function ClaudeRepairRoute() {
   const claudeDir = settings?.claude_dir ?? "";
   const [report, setReport] = useState<HistoryOrphanReport | null>(null);
   const [guiReport, setGuiReport] = useState<GuiVisibilityReport | null>(null);
+  const [emptyReport, setEmptyReport] = useState<ClaudeEmptyReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
   const [dryRun, setDryRun] = useState(false);
   const [confirmPrune, setConfirmPrune] = useState(false);
   const [guiDryRun, setGuiDryRun] = useState(false);
+  const [emptyDryRun, setEmptyDryRun] = useState(false);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
   const repairGeneration = useRef(0);
   const refreshMounted = useRef(false);
   const refreshScope = useRef({ directory: claudeDir });
@@ -1332,18 +1336,26 @@ function ClaudeRepairRoute() {
     if (!claudeDir || !isCurrent()) return;
     setLoading(true);
     try {
-      const nextReport = await api.diagnoseClaudeHistoryOrphans(claudeDir);
+      try {
+        const nextReport = await api.diagnoseClaudeHistoryOrphans(claudeDir);
+        if (isCurrent()) setReport(nextReport);
+      } catch (e) {
+        if (isCurrent()) toast.error(`Claude history 诊断失败：${String((e as Error)?.message ?? e)}`);
+      }
       if (!isCurrent()) return;
-      setReport(nextReport);
-    } catch (e) {
-      if (isCurrent()) toast.error(`Claude history 诊断失败：${String((e as Error)?.message ?? e)}`);
-    }
-    if (!isCurrent()) return;
-    try {
-      const nextGuiReport = await api.diagnoseClaudeGuiVisibility(claudeDir);
-      if (isCurrent()) setGuiReport(nextGuiReport);
-    } catch (e) {
-      if (isCurrent()) toast.error(`GUI 会话可见性诊断失败：${String((e as Error)?.message ?? e)}`);
+      try {
+        const nextGuiReport = await api.diagnoseClaudeGuiVisibility(claudeDir);
+        if (isCurrent()) setGuiReport(nextGuiReport);
+      } catch (e) {
+        if (isCurrent()) toast.error(`GUI 会话可见性诊断失败：${String((e as Error)?.message ?? e)}`);
+      }
+      if (!isCurrent()) return;
+      try {
+        const nextEmptyReport = await api.diagnoseClaudeEmptySessions(claudeDir);
+        if (isCurrent()) setEmptyReport(nextEmptyReport);
+      } catch (e) {
+        if (isCurrent()) toast.error(`空对话扫描失败：${String((e as Error)?.message ?? e)}`);
+      }
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -1355,6 +1367,7 @@ function ClaudeRepairRoute() {
     setRunning(null);
     setReport(null);
     setGuiReport(null);
+    setEmptyReport(null);
     void refresh();
     return () => {
       repairGeneration.current += 1;
@@ -1502,6 +1515,98 @@ function ClaudeRepairRoute() {
             <Card className="min-w-0 overflow-hidden">
               <CardHeader className="pb-3">
                 <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-base">
+                  <Trash2 className="h-4 w-4" />
+                  空对话清理
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button type="button" aria-label="查看说明" className="inline-flex shrink-0"><Info className="h-3.5 w-3.5 text-muted-foreground" /></button>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-sm text-xs">
+                      扫描主会话 jsonl。没有可见的用户消息、助手消息和工具调用时，视为空对话。
+                      标题、模式切换和斜杠命令回显不算内容。清理会删除会话文件以及对应的 history 行，
+                      读不懂的内容会保留，避免误删写到一半的会话。
+                    </TooltipContent>
+                  </Tooltip>
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="min-w-0 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <Stat label="扫描会话" value={emptyReport?.scanned_sessions ?? "-"} />
+                  <Stat
+                    label="空对话"
+                    value={emptyReport?.empty_sessions.length ?? "-"}
+                    warn={(emptyReport?.empty_sessions.length ?? 0) > 0}
+                  />
+                </div>
+                {(emptyReport?.empty_sessions.length ?? 0) > 0 ? (
+                  <div className="min-w-0 space-y-1 rounded-md border bg-muted/20 p-2">
+                    <div className="max-h-48 space-y-1 overflow-y-auto">
+                      {emptyReport?.empty_sessions.map((session) => (
+                        <div
+                          key={session.path}
+                          className="flex min-w-0 flex-col gap-0.5 rounded bg-background/60 px-2 py-1.5"
+                        >
+                          <code className="truncate text-xs">{session.session_id}</code>
+                          <div className="truncate text-[11px] text-muted-foreground">
+                            {session.project_dir}
+                            {session.cwd ? ` · ${session.cwd}` : ""}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted-foreground">
+                    {emptyReport ? "暂未发现没有内容的对话。" : "等待扫描结果…"}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1">
+                    <Switch
+                      id="claude-empty-dry-run"
+                      checked={emptyDryRun}
+                      onCheckedChange={setEmptyDryRun}
+                      disabled={!!running}
+                    />
+                    <Label htmlFor="claude-empty-dry-run" className="text-xs">
+                      效果预览
+                    </Label>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={emptyDryRun ? "outline" : "destructive"}
+                    onClick={() => {
+                      if (emptyDryRun) {
+                        void run("claude_empty_prune_preview", async () => {
+                          const result = await api.pruneClaudeEmptySessions(claudeDir, true);
+                          toast.success(`预览：将删除 ${result.deleted} 条空对话`);
+                        });
+                      } else {
+                        setConfirmEmpty(true);
+                      }
+                    }}
+                    disabled={!!running || (emptyReport?.empty_sessions.length ?? 0) === 0}
+                    className="gap-1.5"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    清理空对话
+                    {(emptyReport?.empty_sessions.length ?? 0) > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="ml-0.5 h-4 border-current/30 bg-background/20 px-1 text-[10px] font-normal"
+                      >
+                        {emptyReport?.empty_sessions.length}
+                      </Badge>
+                    )}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="min-w-0 overflow-hidden">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-base">
                   <Wand2 className="h-4 w-4" />
                   GUI 会话列表修复
                   <Tooltip>
@@ -1610,6 +1715,41 @@ function ClaudeRepairRoute() {
           )}
         </div>
       </ScrollArea>
+
+      <AlertDialog open={confirmEmpty} onOpenChange={setConfirmEmpty}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>清理空对话</AlertDialogTitle>
+            <AlertDialogDescription>
+              即将删除 <b>{emptyReport?.empty_sessions.length ?? 0}</b> 条没有用户、助手或工具内容的会话文件，
+              并清掉 history.jsonl 里对应的行。删除后不可撤销。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                setConfirmEmpty(false);
+                void run("claude_empty_prune", async () => {
+                  const result = await api.pruneClaudeEmptySessions(claudeDir, false);
+                  if (result.errors.length > 0) {
+                    toast.warning(
+                      `已删除 ${result.deleted} 条，${result.errors.length} 条失败`,
+                      { description: result.errors.slice(0, 3).join("\n") },
+                    );
+                  } else {
+                    toast.success(`已删除 ${result.deleted} 条空对话`);
+                  }
+                  await refresh();
+                });
+              }}
+            >
+              确认清理
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmPrune} onOpenChange={setConfirmPrune}>
         <AlertDialogContent>

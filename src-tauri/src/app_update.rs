@@ -11,7 +11,8 @@ use sha2::{Digest, Sha256};
 #[cfg(target_os = "windows")]
 mod windows;
 
-const LATEST_RELEASE_API: &str = "https://api.github.com/repos/ccpopy/cc-sessions/releases/latest";
+const LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/chaosluna/cc-sessions/releases/latest";
 const UPDATE_DIR_PREFIX: &str = "cc-sessions-update-";
 const UPDATE_HELPER_FLAG: &str = "--cc-apply-update";
 
@@ -477,7 +478,7 @@ mod tests {
     #[test]
     fn update_network_mirror_preserves_the_complete_download_url() {
         let original =
-            "https://github.com/ccpopy/cc-sessions/releases/download/v9.0.0/test%20x64.exe";
+            "https://github.com/chaosluna/cc-sessions/releases/download/v9.0.0/test%20x64.exe";
         assert_eq!(
             update_download_url(original, &UpdateNetworkSettings::default()).unwrap(),
             format!("https://ghproxy.net/{original}")
@@ -502,10 +503,10 @@ mod tests {
     #[test]
     fn update_network_proxy_carries_metadata_and_verified_mirror_download() {
         let payload = b"verified synthetic update".to_vec();
-        let original = "https://github.com/ccpopy/cc-sessions/releases/download/v9.0.0/test.exe";
+        let original = "https://github.com/chaosluna/cc-sessions/releases/download/v9.0.0/test.exe";
         let metadata = serde_json::json!({
             "tag_name": "v9.0.0",
-            "html_url": "https://github.com/ccpopy/cc-sessions/releases/tag/v9.0.0",
+            "html_url": "https://github.com/chaosluna/cc-sessions/releases/tag/v9.0.0",
             "assets": [{
                 "name": "test.exe", "browser_download_url": original,
                 "size": payload.len(), "digest": format!("sha256:{}", hex::encode(Sha256::digest(&payload)))

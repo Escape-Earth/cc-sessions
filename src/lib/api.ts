@@ -665,6 +665,30 @@ export type GuiVisibilityReport = {
   issues: GuiVisibilityIssue[];
 };
 
+export type ClaudeEmptySession = {
+  session_id: string;
+  path: string;
+  project_dir: string;
+  cwd: string;
+  updated_at: number;
+  file_size: number;
+};
+
+export type ClaudeEmptyReport = {
+  provider: SessionProvider;
+  projects_root: string;
+  scanned_sessions: number;
+  empty_sessions: ClaudeEmptySession[];
+};
+
+export type ClaudeEmptyPruneReport = {
+  provider: SessionProvider;
+  dry_run: boolean;
+  deleted: number;
+  session_ids: string[];
+  errors: string[];
+};
+
 export type GuiVisibilityFixReport = {
   provider: SessionProvider;
   fixed: number;
@@ -1032,7 +1056,7 @@ export const api = {
 
     const [currentVersion, response] = await Promise.all([
       invokeCommand<string>("app_version"),
-      fetch("https://api.github.com/repos/ccpopy/cc-sessions/releases/latest", {
+      fetch("https://api.github.com/repos/chaosluna/cc-sessions/releases/latest", {
         headers: { Accept: "application/vnd.github+json" },
       }),
     ]);
@@ -1071,14 +1095,14 @@ export const api = {
   saveSettings: (settings: Settings) => invokeCommand<void>("save_settings", { settings }),
   openLatestReleasePage: async () => {
     if (isWebRuntime()) {
-      window.open("https://github.com/ccpopy/cc-sessions/releases/latest", "_blank", "noopener,noreferrer");
+      window.open("https://github.com/chaosluna/cc-sessions/releases/latest", "_blank", "noopener,noreferrer");
       return;
     }
     return invokeCommand<void>("open_latest_release_page");
   },
   openRepositoryPage: async () => {
     if (isWebRuntime()) {
-      window.open("https://github.com/ccpopy/cc-sessions", "_blank", "noopener,noreferrer");
+      window.open("https://github.com/chaosluna/cc-sessions", "_blank", "noopener,noreferrer");
       return;
     }
     return invokeCommand<void>("open_repository_page");
@@ -1162,8 +1186,8 @@ export const api = {
     invokeCommand<{ job_id: number } | null>("active_content_search"),
   cancelContentSearch: (jobId: number) =>
     invokeCommand<void>("cancel_content_search", { jobId }),
-  setArchived: (provider: SessionProvider, codexDir: string, id: string, v: boolean, opencodeDir?: string, cursorDir?: string) =>
-    invokeCommand<void>("set_archived", { provider, codexDir, id, v, opencodeDir, cursorDir }),
+  setArchived: (provider: SessionProvider, codexDir: string, id: string, v: boolean, opencodeDir?: string, cursorDir?: string, claudeDir?: string) =>
+    invokeCommand<void>("set_archived", { provider, codexDir, id, v, opencodeDir, cursorDir, claudeDir }),
   /** 扫描 Cursor 数据库里的空会话、孤儿记录与项目目录已消失的会话。 */
   diagnoseCursorResidue: (codexDir: string, cursorDir?: string) =>
     invokeCommand<CursorResidueReport>("diagnose_cursor_residue", { codexDir, cursorDir }),
@@ -1525,6 +1549,14 @@ export const api = {
     invokeCommand<HistoryPruneReport>("prune_claude_history_orphans", { claudeDir, dryRun }),
   diagnoseClaudeGuiVisibility: (claudeDir: string) =>
     invokeCommand<GuiVisibilityReport>("diagnose_claude_gui_visibility", { claudeDir }),
+  diagnoseClaudeEmptySessions: (claudeDir: string) =>
+    invokeCommand<ClaudeEmptyReport>("diagnose_claude_empty_sessions", { claudeDir }),
+  pruneClaudeEmptySessions: (claudeDir: string, dryRun: boolean) =>
+    invokeCommand<ClaudeEmptyPruneReport>("prune_claude_empty_sessions", {
+      claudeDir,
+      dryRun,
+      sessionIds: null,
+    }),
   repairClaudeGuiVisibility: (claudeDir: string, dryRun: boolean, sessionIds?: string[]) =>
     invokeCommand<GuiVisibilityFixReport>("repair_claude_gui_visibility", {
       claudeDir,

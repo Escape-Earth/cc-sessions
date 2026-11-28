@@ -1,8 +1,8 @@
 [package]
 name = "cc-session-manager"
-version = "0.7.5"
+version = "0.7.6"
 description = "CC Sessions"
-authors = ["zjsmew"]
+authors = ["chaosluna <liulibury@gmail.com>"]
 edition = "2021"
 default-run = "cc-session-manager"
 

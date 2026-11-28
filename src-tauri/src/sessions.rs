@@ -397,6 +397,14 @@ fn list_sessions_impl(
                 None => crate::claude_sessions::scan_sessions(&p)?,
             };
             ensure_not_cancelled(cancel)?;
+            let archived = crate::claude_archive::archived_ids(&p)?;
+            if !archived.is_empty() {
+                for session in &mut list {
+                    if archived.contains(&session.id) {
+                        session.archived = true;
+                    }
+                }
+            }
             provenance::annotate_sessions(&codex, &mut list);
             Ok(list)
         }
@@ -672,7 +680,7 @@ pub fn set_archived_with_dirs(
         "codex" => set_archived_codex_locked(dirs.codex_dir, id, v),
         "opencode" => crate::opencode_sessions::set_archived(&dirs.opencode_path(), &id, v),
         "cursor" => crate::cursor_mutate::set_archived(&dirs, &id, v),
-        "claude" => Err(AppError::Other("Claude 会话不支持归档".into())),
+        "claude" => crate::claude_archive::set_archived(&dirs.claude_path(), &id, v),
         "antigravity" => Err(AppError::Other("Antigravity 会话当前仅支持只读查看".into())),
         other => Err(AppError::Other(format!("不支持的 provider: {other}"))),
     })
@@ -1984,7 +1992,7 @@ fn merge_codex_delete_result(target: &mut DeleteResult, branch_id: &str, source:
     }
 }
 
-fn delete_claude_targets(
+pub(crate) fn delete_claude_targets(
     claude_dir: &Path,
     targets: Vec<DeleteTarget>,
 ) -> AppResult<Vec<DeleteResult>> {
@@ -2099,6 +2107,13 @@ fn delete_claude_targets(
                     if history_ids.contains(&result.id) {
                         append_error(result, format!("Claude history.jsonl 清理失败: {error}"));
                     }
+                }
+            }
+        }
+        if let Err(error) = crate::claude_archive::forget(claude_dir, &history_ids) {
+            for result in &mut results {
+                if history_ids.contains(&result.id) {
+                    append_error(result, format!("Claude 归档标记清理失败: {error}"));
                 }
             }
         }

@@ -58,6 +58,7 @@ export function selectSessionsForView(
   const isCodex = options.provider === "codex";
   const supportsArchive =
     isCodex
+    || options.provider === "claude"
     || options.provider === "opencode"
     || options.provider === "cursor"
     || options.provider === "antigravity";

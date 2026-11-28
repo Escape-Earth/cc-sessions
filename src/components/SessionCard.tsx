@@ -468,7 +468,18 @@ export const SessionCard = memo(function SessionCard({
                   {onArchiveToggle && (
                     <DropdownMenuItem onClick={() => onArchiveToggle(s)}>
                       {s.archived ? <Undo2 className="h-4 w-4" /> : <Inbox className="h-4 w-4" />}
-                      {s.archived ? "取消归档" : "归档"}
+                      {s.provider === "claude" ? (
+                        <span className="flex min-w-0 flex-col">
+                          <span>{s.archived ? "取消归档" : "归档"}</span>
+                          <span className="text-[10px] font-normal text-muted-foreground">
+                            只在本应用里标记
+                          </span>
+                        </span>
+                      ) : s.archived ? (
+                        "取消归档"
+                      ) : (
+                        "归档"
+                      )}
                     </DropdownMenuItem>
                   )}
                   {onDelete && (

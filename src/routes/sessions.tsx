@@ -87,8 +87,8 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
   const isOpenCode = provider === "opencode";
   const isCursor = provider === "cursor";
   const isAntigravity = provider === "antigravity";
-  const supportsArchiveView = isCodex || isOpenCode || isCursor || isAntigravity;
-  const supportsArchiveMutation = isCodex || isOpenCode || isCursor;
+  const supportsArchiveView = isCodex || provider === "claude" || isOpenCode || isCursor || isAntigravity;
+  const supportsArchiveMutation = isCodex || provider === "claude" || isOpenCode || isCursor;
   // Cursor 的子会话只随父会话管理，没有独立视图。
   const supportsSubagentView = !isCursor;
   const { index: backupIndex, error: backupIndexError } = useBackupIndex(
@@ -593,6 +593,7 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
         !s.archived,
         settings.opencode_dir,
         settings.cursor_dir,
+        settings.claude_dir,
       );
       toast.success(s.archived ? "已取消归档" : "已归档");
       await refreshAll(true);

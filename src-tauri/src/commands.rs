@@ -673,6 +673,23 @@ pub async fn diagnose_claude_gui_visibility(claude_dir: String) -> AppResult<Gui
 }
 
 #[tauri::command]
+pub async fn diagnose_claude_empty_sessions(claude_dir: String) -> AppResult<ClaudeEmptyReport> {
+    run_blocking(move || crate::repair::diagnose_claude_empty_sessions(claude_dir)).await
+}
+
+#[tauri::command]
+pub async fn prune_claude_empty_sessions(
+    claude_dir: String,
+    dry_run: bool,
+    session_ids: Option<Vec<String>>,
+) -> AppResult<ClaudeEmptyPruneReport> {
+    run_blocking(move || {
+        crate::repair::prune_claude_empty_sessions(claude_dir, dry_run, session_ids)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn repair_claude_gui_visibility(
     claude_dir: String,
     dry_run: bool,

@@ -19,11 +19,12 @@ use crate::error::{ensure_not_cancelled, AppError, AppResult};
 use crate::family;
 use crate::models::{
     ArchiveLedgerEntry, ArchiveOrigin, ArchiveOriginBackfillReport, BranchStatus, BranchSyncReport,
-    BranchSyncState, CloneReport, DiagnosticReport, DuplicateSessionReport, Family, FamilyBranch,
-    FamilyStore, ForkSessionReport, GuiVisibilityFixReport, GuiVisibilityIssue,
-    GuiVisibilityReport, HistoryOrphanReport, HistoryPruneReport, IndexRepairReport,
-    OrphanPruneReport, ProjectConfigIssue, ProjectConfigRepairItem, ProjectConfigRepairReport,
-    ProjectConfigReport, ProviderInfo, SwitchStrategy, SyncBranchReport, ThreadsRebuildReport,
+    BranchSyncState, ClaudeEmptyPruneReport, ClaudeEmptyReport, CloneReport, DiagnosticReport,
+    DuplicateSessionReport, Family, FamilyBranch, FamilyStore, ForkSessionReport,
+    GuiVisibilityFixReport, GuiVisibilityIssue, GuiVisibilityReport, HistoryOrphanReport,
+    HistoryPruneReport, IndexRepairReport, OrphanPruneReport, ProjectConfigIssue,
+    ProjectConfigRepairItem, ProjectConfigRepairReport, ProjectConfigReport, ProviderInfo,
+    SwitchStrategy, SyncBranchReport, ThreadsRebuildReport,
 };
 use crate::mutation_journal::{
     commit_transaction_with_compensation, rollback_transaction_with_compensation, MutationJournal,
@@ -2546,6 +2547,85 @@ pub(crate) fn append_custom_title(path: &Path, session_id: &str, title: &str) ->
         target.write_all(record.to_string().as_bytes())?;
         target.write_all(b"\n")?;
         Ok(())
+    })
+}
+
+pub fn diagnose_claude_empty_sessions(claude_dir: String) -> AppResult<ClaudeEmptyReport> {
+    let claude = PathBuf::from(&claude_dir);
+    let empty_sessions = crate::claude_empty::scan(&claude)?;
+    Ok(ClaudeEmptyReport {
+        provider: "claude".to_string(),
+        projects_root: paths::claude_projects_dir(&claude)
+            .to_string_lossy()
+            .into_owned(),
+        scanned_sessions: crate::claude_empty::count_main_sessions(&claude)?,
+        empty_sessions,
+    })
+}
+
+pub fn prune_claude_empty_sessions(
+    claude_dir: String,
+    dry_run: bool,
+    session_ids: Option<Vec<String>>,
+) -> AppResult<ClaudeEmptyPruneReport> {
+    family::with_lock(
+        &family::FamilyLock::default(),
+        &PathBuf::from(&claude_dir),
+        |_| prune_claude_empty_sessions_locked(claude_dir, dry_run, session_ids),
+    )
+}
+
+fn prune_claude_empty_sessions_locked(
+    claude_dir: String,
+    dry_run: bool,
+    session_ids: Option<Vec<String>>,
+) -> AppResult<ClaudeEmptyPruneReport> {
+    let report = diagnose_claude_empty_sessions(claude_dir.clone())?;
+    let filter: Option<BTreeSet<String>> = session_ids.map(|ids| ids.into_iter().collect());
+    let targets: Vec<crate::models::DeleteTarget> = report
+        .empty_sessions
+        .iter()
+        .filter(|session| {
+            filter
+                .as_ref()
+                .map(|ids| ids.contains(&session.session_id))
+                .unwrap_or(true)
+        })
+        .map(|session| crate::models::DeleteTarget {
+            id: session.session_id.clone(),
+            rollout_path: Some(session.path.clone()),
+        })
+        .collect();
+    let session_ids: Vec<String> = targets.iter().map(|target| target.id.clone()).collect();
+    if dry_run || targets.is_empty() {
+        return Ok(ClaudeEmptyPruneReport {
+            provider: "claude".to_string(),
+            dry_run,
+            deleted: session_ids.len() as u32,
+            session_ids,
+            errors: Vec::new(),
+        });
+    }
+    let results = crate::sessions::delete_claude_targets(Path::new(&claude_dir), targets)?;
+    let mut deleted = 0u32;
+    let mut deleted_ids = Vec::new();
+    let mut errors = Vec::new();
+    for result in results {
+        if result.ok && result.rollout_deleted {
+            deleted += 1;
+            deleted_ids.push(result.id);
+        } else if let Some(error) = result.error {
+            errors.push(format!("{}: {error}", result.id));
+        } else {
+            errors.push(format!("{}: 会话文件没有删除", result.id));
+        }
+    }
+    Ok(ClaudeEmptyPruneReport {
+        provider: "claude".to_string(),
+        dry_run: false,
+        deleted,
+        session_ids: deleted_ids,
+        errors,
     })
 }
 

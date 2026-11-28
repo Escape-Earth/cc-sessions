@@ -212,6 +212,12 @@ pub fn claude_projects_dir(claude: &Path) -> PathBuf {
     claude.join("projects")
 }
 
+/// CC Sessions 自己的 Claude 归档账本。放在数据根目录，不进 `projects/`，
+/// Claude Code 不会把它当成会话，也不会根据它隐藏 `claude --resume` 里的记录。
+pub fn claude_archive_path(claude: &Path) -> PathBuf {
+    claude.join(".cc-sessions-claude-archive.json")
+}
+
 /// 所有与 Codex 目录相关的关键子路径集中在此，方便其他模块引用。
 pub fn sessions_dir(codex: &Path) -> PathBuf {
     codex.join("sessions")

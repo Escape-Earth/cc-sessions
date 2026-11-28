@@ -602,6 +602,14 @@ fn dispatch_invoke(state: &WebuiState, command: &str, args: Value) -> AppResult<
         "diagnose_claude_gui_visibility" => to_result_value(
             repair::diagnose_claude_gui_visibility(string_arg(&args, "claudeDir")?),
         ),
+        "diagnose_claude_empty_sessions" => to_result_value(
+            repair::diagnose_claude_empty_sessions(string_arg(&args, "claudeDir")?),
+        ),
+        "prune_claude_empty_sessions" => to_result_value(repair::prune_claude_empty_sessions(
+            string_arg(&args, "claudeDir")?,
+            bool_arg(&args, "dryRun")?,
+            opt_string_vec_arg(&args, "sessionIds")?,
+        )),
         "repair_claude_gui_visibility" => to_result_value(repair::repair_claude_gui_visibility(
             string_arg(&args, "claudeDir")?,
             bool_arg(&args, "dryRun")?,

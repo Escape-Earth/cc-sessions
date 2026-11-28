@@ -1207,6 +1207,34 @@ pub struct GuiVisibilityFixReport {
     pub errors: Vec<String>,
 }
 
+/// 没有任何用户或助手内容的 Claude 主会话。
+#[derive(Debug, Clone, Serialize)]
+pub struct ClaudeEmptySession {
+    pub session_id: String,
+    pub path: String,
+    pub project_dir: String,
+    pub cwd: String,
+    pub updated_at: i64,
+    pub file_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClaudeEmptyReport {
+    pub provider: String,
+    pub projects_root: String,
+    pub scanned_sessions: u32,
+    pub empty_sessions: Vec<ClaudeEmptySession>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClaudeEmptyPruneReport {
+    pub provider: String,
+    pub dry_run: bool,
+    pub deleted: u32,
+    pub session_ids: Vec<String>,
+    pub errors: Vec<String>,
+}
+
 // ========================= Markdown 导出 =========================
 
 /// 导出 Markdown 时的内容取舍开关。默认只保留 user/assistant 对话。

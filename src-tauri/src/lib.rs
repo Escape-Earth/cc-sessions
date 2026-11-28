@@ -5,6 +5,8 @@ pub mod archive_ledger;
 pub mod atomic_file;
 pub mod backup;
 pub mod bundle;
+pub mod claude_archive;
+pub mod claude_empty;
 pub mod claude_fork;
 pub mod claude_memory;
 pub mod claude_sessions;
@@ -157,6 +159,8 @@ pub fn run() {
             commands::diagnose_claude_history_orphans,
             commands::prune_claude_history_orphans,
             commands::diagnose_claude_gui_visibility,
+            commands::diagnose_claude_empty_sessions,
+            commands::prune_claude_empty_sessions,
             commands::repair_claude_gui_visibility,
             commands::clone_session_for_provider,
             commands::convert_session_provider,

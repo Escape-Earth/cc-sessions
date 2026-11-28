@@ -246,7 +246,7 @@ fn print_help() {
   stats <kpi|projects|models|timeseries|heatmap>
   backup <create|list|open|verify|delete|restore|restore-all>
   bundle <export|export-all|list|verify|import|pack|unpack>
-  repair <provider-info|project-configs|diagnose|index|threads|prune|claude-history|claude-gui|cursor-residue|clone|batch-clone|fork>
+  repair <provider-info|project-configs|diagnose|index|threads|prune|claude-history|claude-gui|claude-empty|cursor-residue|clone|batch-clone|fork>
   family <store|verify|overlay|rollback|delete-branch|sync-states|sync-into-active|sync-active-into>
   settings <defaults|read|validate>
   menu
@@ -1211,6 +1211,37 @@ fn cmd_repair(ctx: &CliContext, mut args: Vec<String>) -> CliResult<()> {
                     println!("untracked_rows\t{}", report.untracked_rows);
                     for id in &report.orphan_session_ids {
                         println!("orphan_session_id\t{id}");
+                    }
+                })
+            }
+        }
+        "claude-empty" => {
+            let prune = take_flag(&mut args, "--prune");
+            let dry_run = take_flag(&mut args, "--dry-run");
+            ensure_no_args(&args)?;
+            if prune {
+                let report =
+                    repair::prune_claude_empty_sessions(ctx.claude_dir.clone(), dry_run, None)?;
+                output(ctx, &report, |report| {
+                    println!("deleted={}\tdry_run={}", report.deleted, report.dry_run);
+                    for id in &report.session_ids {
+                        println!("session_id\t{id}");
+                    }
+                    for error in &report.errors {
+                        println!("error\t{error}");
+                    }
+                })
+            } else {
+                let report = repair::diagnose_claude_empty_sessions(ctx.claude_dir.clone())?;
+                output(ctx, &report, |report| {
+                    println!("projects_root\t{}", report.projects_root);
+                    println!("scanned_sessions\t{}", report.scanned_sessions);
+                    println!("empty_sessions\t{}", report.empty_sessions.len());
+                    for session in &report.empty_sessions {
+                        println!(
+                            "empty\t{}\t{}\t{}",
+                            session.session_id, session.project_dir, session.file_size
+                        );
                     }
                 })
             }

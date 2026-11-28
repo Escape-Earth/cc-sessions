@@ -87,6 +87,23 @@ test("normal and archived views both order metadata-touched threads by activity"
   }
 });
 
+test("claude archive flag hides the session from the normal list", () => {
+  const active = { ...session("claude-active", 300), provider: "claude" as const, archived: false };
+  const archived = { ...session("claude-archived", 400), provider: "claude" as const, archived: true };
+  assert.deepEqual(
+    selectSessionsForView([active, archived], new Map(), null, {
+      provider: "claude", showSubagentSessions: false, showArchivedSessions: false,
+    }).map((item) => item.id),
+    ["claude-active"],
+  );
+  assert.deepEqual(
+    selectSessionsForView([active, archived], new Map(), null, {
+      provider: "claude", showSubagentSessions: false, showArchivedSessions: true,
+    }).map((item) => item.id),
+    ["claude-archived"],
+  );
+});
+
 test("antigravity respects archived and subagent visibility filters", () => {
   const active = { ...session("ag-active", 300), provider: "antigravity" as const, archived: false };
   const archived = { ...session("ag-archived", 400), provider: "antigravity" as const, archived: true };
