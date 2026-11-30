@@ -456,13 +456,10 @@ fn parse_session(path: &Path, cancel: Option<&AtomicBool>) -> AppResult<Option<S
             let is_meta = value.get("isMeta").and_then(Value::as_bool) == Some(true);
             let is_sidechain = value.get("isSidechain").and_then(Value::as_bool) == Some(true);
             let visible_message = !is_meta && (is_subagent || !is_sidechain);
-            if first_user_message.is_none()
-                && is_user
-                && visible_message
-                && !trimmed.is_empty()
-                && !is_generated_user_prompt(trimmed)
-            {
-                first_user_message = Some(trimmed.to_string());
+            if first_user_message.is_none() && is_user && visible_message {
+                if let Some(prompt) = user_prompt_text(trimmed) {
+                    first_user_message = Some(prompt);
+                }
             }
             if visible_message && !trimmed.is_empty() {
                 tail_summary = Some(trimmed.to_string());
@@ -544,6 +541,20 @@ pub(crate) fn classify_preview(index: usize, raw: Value) -> Option<PreviewEvent>
         .and_then(Value::as_str)
         .unwrap_or("message")
         .to_string();
+    // 发给模型的请求副本里会带上项目说明。它不是用户新说的一句话。
+    if matches!(
+        kind.as_str(),
+        "api-request" | "api-request-blob" | "api-request-shape"
+    ) {
+        return Some(PreviewEvent {
+            index,
+            timestamp,
+            role: "other".into(),
+            kind: kind.clone(),
+            text_summary: kind,
+            raw,
+        });
+    }
     if raw.get("isMeta").and_then(Value::as_bool) == Some(true) {
         return Some(PreviewEvent {
             index,
@@ -586,12 +597,17 @@ pub(crate) fn classify_preview(index: usize, raw: Value) -> Option<PreviewEvent>
     } else {
         content.map(extract_text).unwrap_or_default()
     };
+    let summary = if role == "user" {
+        user_prompt_text(&text).unwrap_or(text)
+    } else {
+        text
+    };
     Some(PreviewEvent {
         index,
         timestamp,
         role,
         kind,
-        text_summary: truncate_summary(&text, 120),
+        text_summary: truncate_summary(&summary, 120),
         raw,
     })
 }
@@ -660,19 +676,90 @@ fn is_agent_session(path: &Path) -> bool {
 }
 
 pub(crate) fn is_generated_user_prompt(text: &str) -> bool {
-    let trimmed = text.trim_start();
-    trimmed.starts_with("Caveat:")
-        || trimmed.starts_with('/')
-        || trimmed.starts_with("# AGENTS.md")
-        || trimmed.starts_with("<command-name>")
+    let trimmed = text.trim();
+    !trimmed.is_empty() && user_prompt_text(trimmed).is_none()
+}
+
+/// 列表和对话里要展示的用户原文。本地命令回显返回 None；带参数的斜杠命令返回命令名加参数。
+pub(crate) fn user_prompt_text(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || is_local_command_output(trimmed) {
+        return None;
+    }
+    if trimmed.starts_with("Caveat:") || trimmed.starts_with("# AGENTS.md") {
+        return None;
+    }
+    if trimmed.starts_with("<command-name>")
         || trimmed.starts_with("<command-message>")
         || trimmed.starts_with("<command-args>")
-        || trimmed.starts_with("<local-command-caveat>")
-        || trimmed.starts_with("<local-command-stdout>")
-        || trimmed.starts_with("<local-command-stderr>")
-        || trimmed.starts_with("<bash-input>")
-        || trimmed.starts_with("<bash-stdout>")
-        || trimmed.starts_with("<bash-stderr>")
+    {
+        let Some((name, args)) = command_invocation(trimmed) else {
+            return None;
+        };
+        if is_local_slash_command(&name) || args.is_empty() {
+            return None;
+        }
+        return Some(format!("{name} {args}"));
+    }
+    if let Some((name, args)) = slash_invocation(trimmed) {
+        if is_local_slash_command(&name) || args.is_empty() {
+            return None;
+        }
+        return Some(trimmed.to_string());
+    }
+    Some(trimmed.to_string())
+}
+
+fn is_local_command_output(text: &str) -> bool {
+    text.starts_with("<local-command-caveat>")
+        || text.starts_with("<local-command-stdout>")
+        || text.starts_with("<local-command-stderr>")
+        || text.starts_with("<bash-input>")
+        || text.starts_with("<bash-stdout>")
+        || text.starts_with("<bash-stderr>")
+}
+
+fn is_local_slash_command(name: &str) -> bool {
+    name.trim()
+        .trim_start_matches('/')
+        .eq_ignore_ascii_case("effort")
+}
+
+fn command_invocation(text: &str) -> Option<(String, String)> {
+    let named = tag_content(text, "command-name")
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(ToString::to_string);
+    let name = named.or_else(|| {
+        let message = tag_content(text, "command-message")?.trim();
+        if message.is_empty() {
+            None
+        } else if message.starts_with('/') {
+            Some(message.to_string())
+        } else {
+            Some(format!("/{message}"))
+        }
+    })?;
+    let args = tag_content(text, "command-args")
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Some((name, args))
+}
+
+fn slash_invocation(text: &str) -> Option<(String, String)> {
+    let rest = text.strip_prefix('/')?.trim_start();
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let name = parts.next().unwrap_or("").trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    let args = parts.next().unwrap_or("").trim();
+    Some((format!("/{name}"), args.to_string()))
 }
 
 fn parse_effort_level(text: &str) -> Option<String> {
@@ -1118,6 +1205,41 @@ mod tests {
         ));
         assert!(is_generated_user_prompt("<bash-input>ls</bash-input>"));
         assert!(!is_generated_user_prompt("hello claude"));
+        assert!(user_prompt_text("hello claude").as_deref() == Some("hello claude"));
+        assert!(user_prompt_text("").is_none());
+        assert!(user_prompt_text("/plan-explore").is_none());
+        assert_eq!(
+            user_prompt_text("/plan-explore 请整理实现步骤。").as_deref(),
+            Some("/plan-explore 请整理实现步骤。")
+        );
+        let command = "<command-message>plan-explore</command-message>\n<command-name>/plan-explore</command-name>\n<command-args>请整理实现步骤。\n补充一句说明。</command-args>";
+        assert!(!is_generated_user_prompt(command));
+        assert_eq!(
+            user_prompt_text(command).as_deref(),
+            Some("/plan-explore 请整理实现步骤。\n补充一句说明。")
+        );
+        assert!(user_prompt_text(
+            "<command-name>/plan-explore</command-name><command-args>  </command-args>"
+        )
+        .is_none());
+        assert!(user_prompt_text("<command-args>只有参数</command-args>").is_none());
+    }
+
+    #[test]
+    fn api_request_blob_is_not_a_user_turn() {
+        let raw = serde_json::json!({
+            "type": "api-request-blob",
+            "timestamp": "2026-04-20T10:00:01Z",
+            "message": {
+                "role": "user",
+                "content": "<system-reminder>\nfixture\n</system-reminder>"
+            }
+        });
+        let event = classify_preview(4, raw).expect("event");
+        assert_eq!(event.role, "other");
+        assert_eq!(event.kind, "api-request-blob");
+        assert_eq!(event.text_summary, "api-request-blob");
+        assert!(!event.text_summary.contains("system-reminder"));
     }
 
     #[test]
@@ -1226,6 +1348,57 @@ mod tests {
         let events = preview_range(&file.to_string_lossy(), 0, 10)?;
         fs::remove_dir_all(&claude).ok();
         assert!(events.iter().any(|event| event.role == "tool_result"));
+        Ok(())
+    }
+
+    #[test]
+    fn command_args_stay_ahead_of_request_blob() -> AppResult<()> {
+        let claude = temp_dir("cc-session-manager-claude-command-args-test");
+        let command = "<command-message>plan-explore</command-message>\n<command-name>/plan-explore</command-name>\n<command-args>请整理实现步骤。</command-args>";
+        let file = write_session_values(
+            &claude,
+            "skill.jsonl",
+            vec![
+                serde_json::json!({
+                    "sessionId": "skill",
+                    "cwd": "F:\\work\\sample",
+                    "timestamp": "2026-04-20T10:00:00Z",
+                    "type": "user",
+                    "message": {"role": "user", "content": command}
+                }),
+                serde_json::json!({
+                    "sessionId": "skill",
+                    "timestamp": "2026-04-20T10:00:01Z",
+                    "type": "api-request-blob",
+                    "message": {
+                        "role": "user",
+                        "content": "<system-reminder>\nfixture\n</system-reminder>"
+                    }
+                }),
+                serde_json::json!({
+                    "sessionId": "skill",
+                    "timestamp": "2026-04-20T10:00:02Z",
+                    "type": "assistant",
+                    "message": {"role": "assistant", "content": "好的"}
+                }),
+            ],
+        )?;
+
+        let sessions = scan_sessions(&claude)?;
+        let events = preview_range(&file.to_string_lossy(), 0, 10)?;
+        fs::remove_dir_all(&claude).ok();
+
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(
+            sessions[0].first_user_message,
+            "/plan-explore 请整理实现步骤。"
+        );
+        let blob = events
+            .iter()
+            .find(|event| event.kind == "api-request-blob")
+            .expect("blob");
+        assert_eq!(blob.role, "other");
+        assert_eq!(blob.text_summary, "api-request-blob");
         Ok(())
     }
 

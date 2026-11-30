@@ -16,6 +16,7 @@ import {
   contentMappingCounts,
   editableText,
   extractPreviewEventText,
+  visibleUserPrompt,
   isConversationMessage,
   isStableForkNode,
   isSessionWideMutationFailure,
@@ -82,6 +83,21 @@ function event(raw: unknown, role: PreviewEvent["role"] = "user"): PreviewEvent 
     raw,
   };
 }
+
+test("command args stay visible and request copies stay out of the bubble", () => {
+  const command = "<command-message>plan-explore</command-message>\n<command-name>/plan-explore</command-name>\n<command-args>请整理实现步骤。\n补充一句说明。</command-args>";
+  assert.equal(visibleUserPrompt(command), "/plan-explore 请整理实现步骤。\n补充一句说明。");
+  assert.equal(visibleUserPrompt("/plan-explore"), null);
+  assert.equal(visibleUserPrompt("<command-name>/effort</command-name><command-args>max</command-args>"), null);
+  const bubble = extractPreviewEventText(event({
+    type: "user",
+    message: { role: "user", content: command },
+  }));
+  assert.equal(bubble, "/plan-explore 请整理实现步骤。\n补充一句说明。");
+  assert.equal(extractPreviewEventText(event({
+    message: { role: "user", content: "请整理实现步骤。" },
+  })), "请整理实现步骤。");
+});
 
 test("block editor retains content indices around images and does not join text", () => {
   const e = event({ payload: { type: "item_completed", item: { content: [

@@ -52,7 +52,65 @@ type DiffComment = {
   body: string;
 };
 
+const LOCAL_COMMAND_OUTPUT = [
+  "<local-command-caveat>",
+  "<local-command-stdout>",
+  "<local-command-stderr>",
+  "<bash-input>",
+  "<bash-stdout>",
+  "<bash-stderr>",
+];
+
+function tagContent(text: string, tag: string): string | null {
+  const open = `<${tag}>`;
+  const start = text.indexOf(open);
+  if (start < 0) return null;
+  const from = start + open.length;
+  const end = text.indexOf(`</${tag}>`, from);
+  return end < 0 ? null : text.slice(from, end);
+}
+
+function isLocalSlashCommand(name: string): boolean {
+  return name.trim().replace(/^\//, "").toLowerCase() === "effort";
+}
+
+/** 带参数的斜杠命令展示命令名和参数。本地回显与没有参数的命令返回 null。 */
+export function visibleUserPrompt(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || LOCAL_COMMAND_OUTPUT.some((prefix) => trimmed.startsWith(prefix))) return null;
+  if (trimmed.startsWith("Caveat:") || trimmed.startsWith("# AGENTS.md")) return null;
+  if (
+    trimmed.startsWith("<command-name>")
+    || trimmed.startsWith("<command-message>")
+    || trimmed.startsWith("<command-args>")
+  ) {
+    const commandName = tagContent(trimmed, "command-name")?.trim();
+    const commandMessage = tagContent(trimmed, "command-message")?.trim();
+    const name = commandName || (commandMessage?.startsWith("/") ? commandMessage : commandMessage ? `/${commandMessage}` : "");
+    const args = tagContent(trimmed, "command-args")?.trim() ?? "";
+    if (!name || isLocalSlashCommand(name) || !args) return null;
+    return `${name} ${args}`;
+  }
+  const slash = /^\/([A-Za-z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(trimmed);
+  if (slash) {
+    const name = `/${slash[1]}`;
+    const args = slash[2]?.trim() ?? "";
+    if (isLocalSlashCommand(name) || !args) return null;
+    return trimmed;
+  }
+  return trimmed;
+}
+
 export function extractPreviewEventText(event: PreviewEvent): string {
+  const text = extractPreviewEventTextRaw(event);
+  if (event.role === "user") {
+    const prompt = visibleUserPrompt(text);
+    if (prompt && prompt !== text.trim()) return prompt;
+  }
+  return text;
+}
+
+function extractPreviewEventTextRaw(event: PreviewEvent): string {
   const raw = event.raw as any;
   if (!raw) return event.text_summary ?? "";
   if (raw.message) {

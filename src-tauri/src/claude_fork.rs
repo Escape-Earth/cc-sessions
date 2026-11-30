@@ -164,8 +164,8 @@ fn build_fork(
                 .pointer("/message/content")
                 .map(claude_sessions::extract_text)
                 .unwrap_or_default();
-            if !text.trim().is_empty() && !claude_sessions::is_generated_user_prompt(&text) {
-                first_prompt = Some(text.trim().chars().take(80).collect::<String>());
+            if let Some(prompt) = claude_sessions::user_prompt_text(&text) {
+                first_prompt = Some(prompt.chars().take(80).collect::<String>());
             }
         }
         if let Some((cut_index, uuid)) = cutoff {

@@ -404,6 +404,18 @@ fn payload_type(event: &PreviewEvent) -> &str {
 }
 
 pub fn preview_event_text(event: &PreviewEvent) -> String {
+    let text = preview_event_text_raw(event);
+    if event.role == "user" {
+        if let Some(prompt) = crate::claude_sessions::user_prompt_text(&text) {
+            if prompt != text.trim() {
+                return prompt;
+            }
+        }
+    }
+    text
+}
+
+fn preview_event_text_raw(event: &PreviewEvent) -> String {
     if payload_type(event) == "item_completed" {
         return canonical_item_text(&event.raw["payload"]["item"]);
     }
@@ -1948,6 +1960,51 @@ mod tests {
                 .as_ref()
                 .map(|response| response.text.as_str()),
             Some("第二个回答")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn user_prompts_keep_command_when_request_blob_follows() -> AppResult<()> {
+        let file = temp_file("cc-session-manager-claude-command-blob-timeline-test");
+        let command = "<command-message>plan-explore</command-message>\n<command-name>/plan-explore</command-name>\n<command-args>请整理实现步骤。</command-args>";
+        {
+            let mut out = File::create(&file)?;
+            for value in [
+                serde_json::json!({
+                    "type": "user",
+                    "message": {"role": "user", "content": command}
+                }),
+                serde_json::json!({
+                    "type": "api-request-blob",
+                    "message": {
+                        "role": "user",
+                        "content": "<system-reminder>\nfixture\n</system-reminder>"
+                    }
+                }),
+                serde_json::json!({
+                    "type": "assistant",
+                    "message": {"role": "assistant", "content": "整理好了"}
+                }),
+            ] {
+                writeln!(out, "{}", serde_json::to_string(&value)?)?;
+            }
+        }
+
+        let list = preview_session_user_prompts(
+            Some("claude".to_string()),
+            file.to_string_lossy().into_owned(),
+        )?;
+        fs::remove_file(file).ok();
+
+        assert_eq!(list.prompts.len(), 1);
+        assert_eq!(list.prompts[0].text, "/plan-explore 请整理实现步骤。");
+        assert_eq!(
+            list.prompts[0]
+                .response
+                .as_ref()
+                .map(|response| response.text.as_str()),
+            Some("整理好了")
         );
         Ok(())
     }
