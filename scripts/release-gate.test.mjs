@@ -17,6 +17,10 @@ test('release publishes only after same-revision checks and every platform compl
   assert.equal(zipStep.if, uploadStep.if);
   assert.match(zipStep.if, /macos-arm64/);
   assert.match(zipStep.if, /macos-intel/);
+  const renameStep = buildSteps.find((s) => s.name === 'Rename Tauri bundles to the product version');
+  assert.match(renameStep.run, /rename-tauri-release-assets\.mjs/);
+  assert.ok(buildSteps.indexOf(renameStep) > buildSteps.findIndex((s) => s.uses?.startsWith('tauri-apps/tauri-action')));
+  assert.ok(buildSteps.indexOf(zipStep) > buildSteps.indexOf(renameStep));
   assert.ok(buildSteps.indexOf(zipStep) > buildSteps.findIndex((s) => s.uses?.startsWith('tauri-apps/tauri-action')));
   assert.ok(buildSteps.indexOf(uploadStep) > buildSteps.indexOf(zipStep));
   assert.doesNotMatch(uploadStep.run, /--clobber/);
