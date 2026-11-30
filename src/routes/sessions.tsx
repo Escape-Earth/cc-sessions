@@ -35,6 +35,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useConversationSearch } from "@/hooks/useConversationSearch";
 import { useSessions } from "@/hooks/useSessions";
 import { useBackupIndex } from "@/hooks/useBackups";
 import { useSettings } from "@/stores/settings";
@@ -82,6 +83,7 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
   const navigate = useNavigate();
   const settings = useSettings((s) => s.settings);
   const query = useView((s) => s.query);
+  const searchAllContent = useView((s) => s.searchAllContent);
   const { sessions, allSessions, loading, error, refresh } = useSessions(provider, query);
   const isCodex = provider === "codex";
   const isOpenCode = provider === "opencode";
@@ -359,23 +361,6 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
     currentProvider,
   ]);
 
-  const searchResultIds = useMemo(
-    () => visibleSessions.map(sessionIdentity),
-    [visibleSessions],
-  );
-  const selectedSearchResultCount = useMemo(
-    () => searchResultIds.filter((id) => selected.has(id)).length,
-    [searchResultIds, selected],
-  );
-  const canSelectSearchResults =
-    !isAntigravity && query.trim().length > 0 && !loading && searchResultIds.length > 0;
-  const allSearchResultsSelected =
-    canSelectSearchResults && selectedSearchResultCount === searchResultIds.length;
-  const toggleSearchResultSelection = useCallback(() => {
-    if (allSearchResultsSelected) clearSelection();
-    else setSelection(searchResultIds);
-  }, [allSearchResultsSelected, clearSelection, searchResultIds, setSelection]);
-
   const contentSearchRolloutPaths = useMemo(() => {
     return selectSessionsForView(allSessions, overlay, currentProvider, {
       provider,
@@ -392,13 +377,75 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
     showArchivedSessions,
     showSubagentSessions,
   ]);
+  const conversationSearch = useConversationSearch({
+    enabled: searchAllContent && !contentSearchOpen && settings !== null,
+    query,
+    provider,
+    codexDir: settings?.codex_dir ?? "",
+    claudeDir: settings?.claude_dir ?? "",
+    opencodeDir: settings?.opencode_dir ?? "",
+    cursorDir: settings?.cursor_dir ?? "",
+    antigravityDir: settings?.antigravity_dir ?? "",
+    rolloutPaths: contentSearchRolloutPaths,
+  });
+  const listedSessions = useMemo(() => {
+    if (!searchAllContent || query.trim().length < 2) return visibleSessions;
+    const metadataIds = new Set(visibleSessions.map(sessionIdentity));
+    const scope = selectSessionsForView(allSessions, overlay, currentProvider, {
+      provider,
+      showSubagentSessions,
+      showArchivedSessions,
+    });
+    const included = new Set<string>();
+    const listed: SessionSummary[] = [];
+    for (const session of scope) {
+      const id = sessionIdentity(session);
+      if (!metadataIds.has(id) && !conversationSearch.matchingIds.has(id)) continue;
+      included.add(id);
+      listed.push(session);
+    }
+    for (const session of visibleSessions) {
+      const id = sessionIdentity(session);
+      if (included.has(id)) continue;
+      listed.push(session);
+    }
+    return listed;
+  }, [
+    allSessions,
+    conversationSearch.matchingIds,
+    currentProvider,
+    overlay,
+    provider,
+    query,
+    searchAllContent,
+    showArchivedSessions,
+    showSubagentSessions,
+    visibleSessions,
+  ]);
+
+  const searchResultIds = useMemo(
+    () => listedSessions.map(sessionIdentity),
+    [listedSessions],
+  );
+  const selectedSearchResultCount = useMemo(
+    () => searchResultIds.filter((id) => selected.has(id)).length,
+    [searchResultIds, selected],
+  );
+  const canSelectSearchResults =
+    !isAntigravity && query.trim().length > 0 && !loading && searchResultIds.length > 0;
+  const allSearchResultsSelected =
+    canSelectSearchResults && selectedSearchResultCount === searchResultIds.length;
+  const toggleSearchResultSelection = useCallback(() => {
+    if (allSearchResultsSelected) clearSelection();
+    else setSelection(searchResultIds);
+  }, [allSearchResultsSelected, clearSelection, searchResultIds, setSelection]);
 
   useEffect(() => {
     if (selected.size === 0) return;
-    const visibleIds = new Set(visibleSessions.map(sessionIdentity));
+    const visibleIds = new Set(listedSessions.map(sessionIdentity));
     const next = Array.from(selected).filter((id) => visibleIds.has(id));
     if (next.length !== selected.size) setSelection(next);
-  }, [selected, setSelection, visibleSessions]);
+  }, [listedSessions, selected, setSelection]);
 
   const onDuplicate = useCallback(
     async (s: SessionSummary) => {
@@ -535,8 +582,8 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
   ]);
 
   const selectedItems = useMemo(
-    () => visibleSessions.filter((s) => selected.has(sessionIdentity(s))),
-    [visibleSessions, selected],
+    () => listedSessions.filter((s) => selected.has(sessionIdentity(s))),
+    [listedSessions, selected],
   );
 
   const onPreview = useCallback((session: SessionSummary) => {
@@ -646,7 +693,7 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
     <>
       <TopBar
         title={`${providerLabel(provider)} 会话`}
-        stats={loading ? "加载中…" : `${visibleSessions.length} 条`}
+        stats={loading ? "加载中…" : `${listedSessions.length} 条`}
         onRefresh={() => refreshAll()}
         refreshing={loading}
         onBulkBackup={isAntigravity ? undefined : onBulkBackup}
@@ -828,6 +875,21 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
         </>
       )}
 
+      {searchAllContent && query.trim().length > 0 && (query.trim().length < 2 || conversationSearch.searching || conversationSearch.error || conversationSearch.truncated) && (
+        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/20 px-6 py-2 text-xs text-muted-foreground">
+          {conversationSearch.searching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          <span className="min-w-0 break-words">
+            {query.trim().length < 2
+              ? "全文搜索至少 2 个字符，当前仍按标题和首条消息筛选"
+              : conversationSearch.error
+                ? conversationSearch.error
+                : conversationSearch.searching
+                  ? "正在搜索全部对话…"
+                  : "全文结果较多，只加入前 100 个匹配会话"}
+          </span>
+        </div>
+      )}
+
       <ScrollArea className="flex-1" viewportRef={sessionScrollRef}>
         {error ? (
           <EmptyState
@@ -835,11 +897,12 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
             description={error}
             icon={<MessageSquare className="h-10 w-10" />}
           />
-        ) : loading && visibleSessions.length === 0 ? (
-          <div className="flex h-[60vh] items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        ) : (loading && listedSessions.length === 0) || (conversationSearch.searching && listedSessions.length === 0) ? (
+          <div className="flex h-[60vh] flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            {conversationSearch.searching && "正在搜索全部对话…"}
           </div>
-        ) : visibleSessions.length === 0 ? (
+        ) : listedSessions.length === 0 ? (
           <EmptyState
             title={
               query
@@ -852,7 +915,9 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
             }
             description={
               query
-                ? "尝试清除搜索或换个关键字"
+                ? searchAllContent
+                  ? "标题、首条和全部对话里都没有这个词"
+                  : "尝试清除搜索或换个关键字"
                 : showSubagentSessions
                   ? isOpenCode || isAntigravity
                     ? `${providerLabel(provider)} 产生子会话后会自动出现在此`
@@ -871,7 +936,7 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
           />
         ) : (
           <SessionList
-            sessions={visibleSessions}
+            sessions={listedSessions}
             scrollElementRef={sessionScrollRef}
             selectable={!isAntigravity}
             backupIndex={backupIndex}

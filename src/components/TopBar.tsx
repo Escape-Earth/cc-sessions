@@ -14,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/SearchInput";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
@@ -51,6 +52,8 @@ export function TopBar({
   const toggleSizeSortDirection = useView((s) => s.toggleSizeSortDirection);
   const query = useView((s) => s.query);
   const setQuery = useView((s) => s.setQuery);
+  const searchAllContent = useView((s) => s.searchAllContent);
+  const setSearchAllContent = useView((s) => s.setSearchAllContent);
   const selected = useSelection((s) => s.selected);
   const clearSel = useSelection((s) => s.clear);
   const sizePointerStartedActive = useRef(false);
@@ -90,8 +93,26 @@ export function TopBar({
             <SearchInput
               value={query}
               onChange={setQuery}
+              placeholder={searchAllContent ? "搜索全部对话" : undefined}
               className="min-w-0 flex-1 basis-64 sm:max-w-96 lg:min-w-48 xl:max-w-[30rem]"
             />
+            {onContentSearch && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <label className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-muted/30 px-2 text-xs text-muted-foreground">
+                    <Switch
+                      checked={searchAllContent}
+                      onCheckedChange={setSearchAllContent}
+                      aria-label="搜索全部对话"
+                    />
+                    <span className="hidden sm:inline">全部</span>
+                  </label>
+                </TooltipTrigger>
+                <TooltipContent>
+                  打开后搜索全部用户和助手消息，而不只看首条。至少 2 个字符。
+                </TooltipContent>
+              </Tooltip>
+            )}
             {onContentSearch && (
               <Tooltip>
                 <TooltipTrigger asChild>

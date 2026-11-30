@@ -10,6 +10,7 @@ export type View = "time" | "project" | "size";
 // issue #10：记住上次选择的视图模式，下次启动直接以该视图打开
 const VIEW_STORAGE_KEY = "cc-sessions:view";
 const SIZE_SORT_DIRECTION_STORAGE_KEY = "cc-sessions:size-sort-direction";
+const SEARCH_ALL_CONTENT_STORAGE_KEY = "cc-sessions:search-all-content";
 
 function readStoredView(): View {
   if (typeof window === "undefined") return "time";
@@ -20,6 +21,15 @@ function readStoredView(): View {
     /* localStorage 不可用时回退到 time */
   }
   return "time";
+}
+
+function readStoredSearchAllContent(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SEARCH_ALL_CONTENT_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 function readStoredSizeSortDirection(): SortDirection {
@@ -37,10 +47,12 @@ type State = {
   view: View;
   sizeSortDirection: SortDirection;
   query: string;
+  searchAllContent: boolean;
   showSubagentSessions: boolean;
   showArchivedSessions: boolean;
   setView: (v: View) => void;
   setQuery: (q: string) => void;
+  setSearchAllContent: (enabled: boolean) => void;
   setShowSubagentSessions: (v: boolean) => void;
   setShowArchivedSessions: (v: boolean) => void;
   prefillCwd: string | null;
@@ -52,6 +64,7 @@ export const useView = create<State>((set) => ({
   view: readStoredView(),
   sizeSortDirection: readStoredSizeSortDirection(),
   query: "",
+  searchAllContent: readStoredSearchAllContent(),
   showSubagentSessions: false,
   showArchivedSessions: false,
   prefillCwd: null,
@@ -64,6 +77,14 @@ export const useView = create<State>((set) => ({
     set({ view: v });
   },
   setQuery: (q) => set({ query: q }),
+  setSearchAllContent: (enabled) => {
+    try {
+      window.localStorage.setItem(SEARCH_ALL_CONTENT_STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    set({ searchAllContent: enabled });
+  },
   setShowSubagentSessions: (v) => set({ showSubagentSessions: v }),
   setShowArchivedSessions: (v) => set({ showArchivedSessions: v }),
   setPrefillCwd: (cwd) => set({ prefillCwd: cwd }),
