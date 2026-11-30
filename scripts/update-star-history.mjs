@@ -97,7 +97,7 @@ ${ticks.join("\n")}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const repository = process.env.GITHUB_REPOSITORY || "chaosluna/cc-sessions";
+  const repository = process.env.GITHUB_REPOSITORY || "Escape-Earth/cc-sessions";
   const api = (endpoint, ...flags) => JSON.parse(execFileSync("gh", [
     "api", endpoint, "-H", "Accept: application/vnd.github+json",
     "-H", "X-GitHub-Api-Version: 2026-03-10", ...flags,

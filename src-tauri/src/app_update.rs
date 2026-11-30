@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 mod windows;
 
 const LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/chaosluna/cc-sessions/releases/latest";
+    "https://api.github.com/repos/Escape-Earth/cc-sessions/releases/latest";
 const UPDATE_DIR_PREFIX: &str = "cc-sessions-update-";
 const UPDATE_HELPER_FLAG: &str = "--cc-apply-update";
 
@@ -99,7 +99,7 @@ pub async fn install_app_update(
     let network = configured_update_network(&app, network)?;
     let release = fetch_latest_release(&network).await?;
     let context = install_context()?;
-    let current_version = env!("CARGO_PKG_VERSION");
+    let current_version = env!("CC_SESSIONS_VERSION");
     let latest_version = normalize_version(&release.tag_name);
     if compare_versions(&latest_version, current_version) <= 0 {
         return Err(AppError::Other(format!(
@@ -214,7 +214,7 @@ fn build_update_info(
     release: &GithubRelease,
     context: &InstallContext,
 ) -> AppResult<AppUpdateInfo> {
-    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let current_version = env!("CC_SESSIONS_VERSION").to_string();
     let latest_version = normalize_version(&release.tag_name);
     if latest_version.is_empty() {
         return Err(AppError::Other("GitHub Release 缺少有效版本号".to_string()));
@@ -261,7 +261,7 @@ fn configured_update_network(
 fn update_client(network: &UpdateNetworkSettings, timeout: Duration) -> AppResult<reqwest::Client> {
     crate::settings::validate_update_network(network)?;
     let mut builder = reqwest::Client::builder()
-        .user_agent(format!("cc-sessions/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("cc-sessions/{}", env!("CC_SESSIONS_VERSION")))
         .timeout(timeout);
     if !network.proxy_url.trim().is_empty() {
         let proxy = reqwest::Proxy::all(network.proxy_url.trim()).map_err(|error| {
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn update_network_mirror_preserves_the_complete_download_url() {
         let original =
-            "https://github.com/chaosluna/cc-sessions/releases/download/v9.0.0/test%20x64.exe";
+            "https://github.com/Escape-Earth/cc-sessions/releases/download/v9.0.0/test%20x64.exe";
         assert_eq!(
             update_download_url(original, &UpdateNetworkSettings::default()).unwrap(),
             format!("https://ghproxy.net/{original}")
@@ -503,10 +503,11 @@ mod tests {
     #[test]
     fn update_network_proxy_carries_metadata_and_verified_mirror_download() {
         let payload = b"verified synthetic update".to_vec();
-        let original = "https://github.com/chaosluna/cc-sessions/releases/download/v9.0.0/test.exe";
+        let original =
+            "https://github.com/Escape-Earth/cc-sessions/releases/download/v9.0.0/test.exe";
         let metadata = serde_json::json!({
             "tag_name": "v9.0.0",
-            "html_url": "https://github.com/chaosluna/cc-sessions/releases/tag/v9.0.0",
+            "html_url": "https://github.com/Escape-Earth/cc-sessions/releases/tag/v9.0.0",
             "assets": [{
                 "name": "test.exe", "browser_download_url": original,
                 "size": payload.len(), "digest": format!("sha256:{}", hex::encode(Sha256::digest(&payload)))

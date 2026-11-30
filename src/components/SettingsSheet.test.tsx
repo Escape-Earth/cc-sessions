@@ -25,7 +25,7 @@ const initial: Settings = {
   update_network: { proxy_url: "", download_mirror: "" },
 };
 const available: AppUpdateInfo = {
-  current_version: "0.6.12", latest_version: "9.0.0", html_url: "https://github.com/chaosluna/cc-sessions/releases",
+  current_version: "0.6.12", latest_version: "9.0.0", html_url: "https://github.com/Escape-Earth/cc-sessions/releases",
   available: true, can_auto_install: true, install_mode: "portable", install_dir: "test-only",
   asset_name: "test.exe", message: null,
 };

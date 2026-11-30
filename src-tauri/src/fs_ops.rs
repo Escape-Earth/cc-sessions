@@ -151,12 +151,12 @@ pub fn reveal_cwd(cwd: String) -> AppResult<()> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn open_latest_release_page() -> AppResult<()> {
-    open_external("https://github.com/chaosluna/cc-sessions/releases/latest")
+    open_external("https://github.com/Escape-Earth/cc-sessions/releases/latest")
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn open_repository_page() -> AppResult<()> {
-    open_external("https://github.com/chaosluna/cc-sessions")
+    open_external("https://github.com/Escape-Earth/cc-sessions")
 }
 
 fn open_external(url: &str) -> AppResult<()> {

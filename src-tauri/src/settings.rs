@@ -214,7 +214,7 @@ pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> AppResult<()>
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn app_version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
+    env!("CC_SESSIONS_VERSION").to_string()
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]

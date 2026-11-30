@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*.*.*"
+      - "v*.*.*.*"
 
 permissions:
   contents: write
@@ -91,11 +92,24 @@ jobs:
           if ($packageVersion -ne $tagVersion) {
             throw "package.json version $packageVersion does not match tag $tagVersion"
           }
-          if ($tauriVersion -ne $tagVersion) {
-            throw "tauri.conf.json version $tauriVersion does not match tag $tagVersion"
+          # 上游是 X.Y.Z。本仓库的改动放在第四位 X.Y.Z.N，避免占用上游下一个版本号。
+          # Cargo 和 Tauri 只接受三位 semver，所以这两处保持上游基线。
+          $parts = $tagVersion.Split(".")
+          if ($parts.Length -eq 4) {
+            if ($parts[3] -notmatch '^[1-9][0-9]*$') {
+              throw "fork revision must be a positive integer: $tagVersion"
+            }
+            $baseVersion = ($parts[0..2] -join ".")
+          } elseif ($parts.Length -eq 3) {
+            $baseVersion = $tagVersion
+          } else {
+            throw "tag must be X.Y.Z or X.Y.Z.N: $tagVersion"
           }
-          if ($cargoVersion -ne $tagVersion) {
-            throw "Cargo.toml version $cargoVersion does not match tag $tagVersion"
+          if ($tauriVersion -ne $baseVersion) {
+            throw "tauri.conf.json version $tauriVersion does not match base $baseVersion"
+          }
+          if ($cargoVersion -ne $baseVersion) {
+            throw "Cargo.toml version $cargoVersion does not match base $baseVersion"
           }
 
           $requiredIcons = @(

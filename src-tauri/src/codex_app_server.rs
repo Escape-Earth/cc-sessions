@@ -111,7 +111,7 @@ impl CodexAppServer {
                 "clientInfo": {
                     "name": "cc_sessions",
                     "title": "CC Sessions",
-                    "version": env!("CARGO_PKG_VERSION")
+                    "version": env!("CC_SESSIONS_VERSION")
                 },
                 // Some releases gate fork/resume.excludeTurns behind this opt-in.
                 "capabilities": { "experimentalApi": true }

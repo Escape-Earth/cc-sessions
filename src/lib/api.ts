@@ -1056,7 +1056,7 @@ export const api = {
 
     const [currentVersion, response] = await Promise.all([
       invokeCommand<string>("app_version"),
-      fetch("https://api.github.com/repos/chaosluna/cc-sessions/releases/latest", {
+      fetch("https://api.github.com/repos/Escape-Earth/cc-sessions/releases/latest", {
         headers: { Accept: "application/vnd.github+json" },
       }),
     ]);
@@ -1095,14 +1095,14 @@ export const api = {
   saveSettings: (settings: Settings) => invokeCommand<void>("save_settings", { settings }),
   openLatestReleasePage: async () => {
     if (isWebRuntime()) {
-      window.open("https://github.com/chaosluna/cc-sessions/releases/latest", "_blank", "noopener,noreferrer");
+      window.open("https://github.com/Escape-Earth/cc-sessions/releases/latest", "_blank", "noopener,noreferrer");
       return;
     }
     return invokeCommand<void>("open_latest_release_page");
   },
   openRepositoryPage: async () => {
     if (isWebRuntime()) {
-      window.open("https://github.com/chaosluna/cc-sessions", "_blank", "noopener,noreferrer");
+      window.open("https://github.com/Escape-Earth/cc-sessions", "_blank", "noopener,noreferrer");
       return;
     }
     return invokeCommand<void>("open_repository_page");

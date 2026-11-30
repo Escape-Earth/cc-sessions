@@ -1,14 +1,14 @@
 # CC Sessions
 
-[![Version](https://img.shields.io/github/v/release/chaosluna/cc-sessions?label=version&sort=semver)](https://github.com/chaosluna/cc-sessions/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/chaosluna/cc-sessions/total?label=downloads)](https://github.com/chaosluna/cc-sessions/releases)
-[![Stars](https://img.shields.io/github/stars/chaosluna/cc-sessions?style=flat)](https://github.com/chaosluna/cc-sessions/stargazers)
+[![Version](https://img.shields.io/github/v/release/Escape-Earth/cc-sessions?label=version&sort=semver)](https://github.com/Escape-Earth/cc-sessions/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Escape-Earth/cc-sessions/total?label=downloads)](https://github.com/Escape-Earth/cc-sessions/releases)
+[![Stars](https://img.shields.io/github/stars/Escape-Earth/cc-sessions?style=flat)](https://github.com/Escape-Earth/cc-sessions/stargazers)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 CC Sessions 用来管理 Codex、Claude Code、OpenCode 和 Cursor 保存在本机的会话。你可以在一个界面里查找对话、预览内容、备份恢复、移动会话目录，也可以修复部分索引和可见性问题。
 
-[下载最新版](https://github.com/chaosluna/cc-sessions/releases/latest) · [查看功能](#功能模块) · [进阶功能](#进阶功能) · [常见问题](#常见问题) · [开发与打包](#开发与打包)
+[下载最新版](https://github.com/Escape-Earth/cc-sessions/releases/latest) · [查看功能](#功能模块) · [进阶功能](#进阶功能) · [常见问题](#常见问题) · [开发与打包](#开发与打包)
 
 ![CC Sessions 模拟数据截图](img/readme-screenshot.png)
 
@@ -47,7 +47,7 @@ Cursor 的会话存在一个共享数据库里，改动方式和其他三个工�
 
 ## 安装
 
-前往 [Releases](https://github.com/chaosluna/cc-sessions/releases/latest)，按系统和使用方式选择文件。下表中的 `<版本号>` 对应 Release 显示的版本数字，例如 `0.5.3`。
+前往 [Releases](https://github.com/Escape-Earth/cc-sessions/releases/latest)，按系统和使用方式选择文件。下表中的 `<版本号>` 对应 Release 显示的版本数字，例如 `0.5.3`。
 
 | 系统与用途 | 推荐下载 | 说明 |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Release 最下方的 `Source code (zip)` 和 `Source code (tar.gz)` 是 GitHub �
 桌面版的「设置 → 版本更新」支持两项可选网络设置，可单独使用或同时使用：
 
 - **更新代理地址**：用于检查版本和下载更新包。支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H，例如 `http://127.0.0.1:7890` 或 `socks5h://127.0.0.1:1080`，端口需与本地代理软件一致。留空沿用默认网络。
-- **下载加速地址**：默认填入 `https://ghproxy.net/`，可自行修改，清空后直接从 GitHub 下载。填写支持拼接 GitHub 完整下载链接的服务前缀，默认下载链接形如 `https://ghproxy.net/https://github.com/chaosluna/cc-sessions/releases/download/...`。只影响 Windows 应用内更新包下载；版本信息和校验值仍从 GitHub 获取。
+- **下载加速地址**：默认填入 `https://ghproxy.net/`，可自行修改，清空后直接从 GitHub 下载。填写支持拼接 GitHub 完整下载链接的服务前缀，默认下载链接形如 `https://ghproxy.net/https://github.com/Escape-Earth/cc-sessions/releases/download/...`。只影响 Windows 应用内更新包下载；版本信息和校验值仍从 GitHub 获取。
 
 检查和下载会使用当前填写的值，点击「保存设置」后供下次使用。更新包仍须通过大小与 SHA-256 校验。网页界面及外部打开的下载页面使用浏览器的网络和代理设置。
 
@@ -424,7 +424,7 @@ Cursor 的子会话由主会话持有引用，单独删掉会让主会话指向�
 <details>
 <summary>Windows 提示“已保护你的电脑”怎么办？</summary>
 
-请先确认文件来自本项目的 [Releases](https://github.com/chaosluna/cc-sessions/releases/latest)。确认无误后，可以在提示窗口中选择“更多信息”，再选择继续运行；如果文件来源不明，请取消运行。
+请先确认文件来自本项目的 [Releases](https://github.com/Escape-Earth/cc-sessions/releases/latest)。确认无误后，可以在提示窗口中选择“更多信息”，再选择继续运行；如果文件来源不明，请取消运行。
 
 </details>
 
@@ -502,7 +502,7 @@ Codex 的部分推理内容经过加密，Claude Code 的部分思考内容带�
 
 ## 反馈问题
 
-如果遇到无法读取、导入失败或迁移后无法继续对话，请到 [GitHub Issues](https://github.com/chaosluna/cc-sessions/issues) 提交问题，并附上操作系统、CC Sessions 版本、所管理的工具、复现步骤和完整错误信息。会话内容可能含有隐私，上传日志或截图前请先删除敏感信息。
+如果遇到无法读取、导入失败或迁移后无法继续对话，请到 [GitHub Issues](https://github.com/Escape-Earth/cc-sessions/issues) 提交问题，并附上操作系统、CC Sessions 版本、所管理的工具、复现步骤和完整错误信息。会话内容可能含有隐私，上传日志或截图前请先删除敏感信息。
 
 ## 开发与打包
 
@@ -550,7 +550,7 @@ git push origin vX.Y.Z
 
 ## 特别感谢
 
-- [yeahfeng](https://github.com/yeahfeng) 提供了 WSL 分离数据库布局与 Codex Desktop 版本识别的问题报告，并参与了迁移修复的复现和回归测试。
+- [yeahfeng](https://github.com/yeahfeng) 提供了 WSL 分离数据库布局与 Codex Desktop 版本识别的问题报告，并参与了迁移修复的复现和回归测试（[#58](https://github.com/ccpopy/cc-sessions/issues/58)）。
 - [linux.do](https://linux.do) 社区提供了讨论、测试和问题反馈。
 - [codex-session-cloner](https://github.com/goodnightzsj/codex-session-cloner) 为会话修复和导入导出实现提供了参考。
 - [thful](https://github.com/thful) 参与了 Markdown 导出测试并反馈问题。
@@ -559,7 +559,7 @@ git push origin vX.Y.Z
 
 ## Star 历史
 
-[![CC Sessions Star 历史](img/star-history.svg)](https://github.com/chaosluna/cc-sessions/stargazers)
+[![CC Sessions Star 历史](img/star-history.svg)](https://github.com/Escape-Earth/cc-sessions/stargazers)
 
 ## License
 
