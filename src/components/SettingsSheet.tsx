@@ -394,7 +394,7 @@ export function SettingsSheet({ trigger }: Props) {
                     spellCheck={false}
                   />
                   <p id="update-mirror-help" className="text-xs leading-5 text-muted-foreground">
-                    默认使用 ghproxy.net，可改为其他支持拼接 GitHub 完整下载链接的服务前缀，清空后直接下载。仅加速应用内更新包下载，版本信息仍从 GitHub 获取。
+                    默认使用 ghproxy.net，可改为其他支持拼接 GitHub 完整下载链接的服务前缀，清空后直接下载。仅加速应用内更新包下载，版本信息和校验文件仍直接从 GitHub 获取。
                   </p>
                 </div>
                 <p className="text-xs leading-5 text-muted-foreground">

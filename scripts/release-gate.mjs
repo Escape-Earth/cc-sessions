@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const platforms = ["windows", "linux", "macos-arm64", "macos-intel"];
@@ -31,6 +33,29 @@ export function validateRelease({ needs, sha, tagSha, version, proofs, assets, d
   }
 }
 
+export function formatChecksumManifest(entries) {
+  const seen = new Set();
+  const lines = [...entries].sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of lines) {
+    if (seen.has(entry.name)) throw new Error(`Duplicate checksum entry: ${entry.name}`);
+    seen.add(entry.name);
+    if (!/^[0-9a-f]{64}$/.test(entry.sha256)) throw new Error(`Invalid sha256 for ${entry.name}`);
+    if (!Number.isSafeInteger(entry.size) || entry.size <= 0) throw new Error(`Invalid size for ${entry.name}`);
+    if (!/^[A-Za-z0-9._+-]+$/.test(entry.name) || entry.name === "SHA256SUMS") {
+      throw new Error(`Invalid asset name: ${entry.name}`);
+    }
+  }
+  return lines.map((entry) => `${entry.sha256}  ${entry.size}  ${entry.name}`).join("\n") + (lines.length ? "\n" : "");
+}
+
+export function checksumManifestForFiles(files) {
+  return formatChecksumManifest(files.map((file) => ({
+    name: file.name,
+    size: file.bytes.length,
+    sha256: createHash("sha256").update(file.bytes).digest("hex"),
+  })));
+}
+
 // The only publish command in the workflow is executed after these checks succeed.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const tag = process.env.GITHUB_REF_NAME;
@@ -41,5 +66,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   validateRelease({ needs: JSON.parse(process.env.RELEASE_NEEDS), sha,
     tagSha: execFileSync("git", ["rev-parse", `${tag}^{commit}`], { encoding: "utf8" }).trim(),
     version: tag.slice(1), proofs, assets: release.assets, draft: release.isDraft });
+  const assetDir = "output/release-assets";
+  mkdirSync(assetDir, { recursive: true });
+  gh("release", "download", tag, "--dir", assetDir, "--clobber");
+  const files = readdirSync(assetDir)
+    .filter((name) => name !== "SHA256SUMS")
+    .map((name) => ({ name, bytes: readFileSync(join(assetDir, name)) }));
+  if (files.length === 0) throw new Error("Release download produced no assets");
+  const checksumPath = join(assetDir, "SHA256SUMS");
+  writeFileSync(checksumPath, checksumManifestForFiles(files));
+  gh("release", "upload", tag, checksumPath, "--clobber");
   gh("release", "edit", tag, "--draft=false", "--prerelease=false", "--verify-tag");
 }

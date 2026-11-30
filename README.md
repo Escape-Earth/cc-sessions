@@ -84,12 +84,12 @@ Release 最下方的 `Source code (zip)` 和 `Source code (tar.gz)` 是 GitHub �
 
 ### 更新
 
-所有桌面版都可以检查 GitHub Release。Windows 安装版和便携版还可以校验下载文件并自动安装，便携版会替换当前解压目录中的程序文件。macOS、Linux 和命令行自带的网页界面会提供下载入口，不会自动替换当前程序。
+所有桌面版都可以检查 GitHub Release。检查读取公开的 Release 订阅，不调用 `api.github.com`，因此不受未登录接口每小时 60 次的限制。Windows 安装版和便携版还可以校验下载文件并自动安装，便携版会替换当前解压目录中的程序文件。macOS、Linux 和命令行自带的网页界面会提供下载入口，不会自动替换当前程序。
 
 桌面版的「设置 → 版本更新」支持两项可选网络设置，可单独使用或同时使用：
 
 - **更新代理地址**：用于检查版本和下载更新包。支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H，例如 `http://127.0.0.1:7890` 或 `socks5h://127.0.0.1:1080`，端口需与本地代理软件一致。留空沿用默认网络。
-- **下载加速地址**：默认填入 `https://ghproxy.net/`，可自行修改，清空后直接从 GitHub 下载。填写支持拼接 GitHub 完整下载链接的服务前缀，默认下载链接形如 `https://ghproxy.net/https://github.com/Escape-Earth/cc-sessions/releases/download/...`。只影响 Windows 应用内更新包下载；版本信息和校验值仍从 GitHub 获取。
+- **下载加速地址**：默认填入 `https://ghproxy.net/`，可自行修改，清空后直接从 GitHub 下载。填写支持拼接 GitHub 完整下载链接的服务前缀，默认下载链接形如 `https://ghproxy.net/https://github.com/Escape-Earth/cc-sessions/releases/download/...`。只影响 Windows 应用内更新包下载；版本信息和 `SHA256SUMS` 校验文件仍直接从 GitHub 获取。
 
 检查和下载会使用当前填写的值，点击「保存设置」后供下次使用。更新包仍须通过大小与 SHA-256 校验。网页界面及外部打开的下载页面使用浏览器的网络和代理设置。
 

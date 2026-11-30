@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -35,7 +36,7 @@ test('default CI covers stores, hooks, UI, CLI and the pinned native contract', 
   assert.match(pkg.scripts['test:frontend'], /scripts\/\*\.test\.mjs/);
 });
 
-import { platforms, validateRelease } from './release-gate.mjs';
+import { checksumManifestForFiles, platforms, validateRelease } from './release-gate.mjs';
 const validGate = () => {
   const version = '0.6.9';
   return { needs: { verify: { result: 'success' }, build: { result: 'success' } }, sha: 'abc123', tagSha: 'abc123', version, draft: true,
@@ -79,4 +80,16 @@ test('publish gate requires both macOS GUI ZIPs and original tarballs with nonze
     empty.assets.find((asset) => asset.name === name).size = 0;
     assert.throws(() => validateRelease(empty), /Missing release asset/);
   }
+});
+test('release checksum manifest lists size and sha256 without including itself', () => {
+  const hash = (text) => createHash("sha256").update(text).digest("hex");
+  const manifest = checksumManifestForFiles([
+    { name: "b.txt", bytes: Buffer.from("beta") },
+    { name: "a.txt", bytes: Buffer.from("alpha") },
+  ]);
+  assert.equal(manifest, [
+    `${hash("alpha")}  5  a.txt`,
+    `${hash("beta")}  4  b.txt`,
+  ].join("\n") + "\n");
+  assert.throws(() => checksumManifestForFiles([{ name: "SHA256SUMS", bytes: Buffer.from("x") }]), /Invalid asset name/);
 });

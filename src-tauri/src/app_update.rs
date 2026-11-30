@@ -11,8 +11,11 @@ use sha2::{Digest, Sha256};
 #[cfg(target_os = "windows")]
 mod windows;
 
-const LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/Escape-Earth/cc-sessions/releases/latest";
+const RELEASES_FEED: &str = "https://github.com/Escape-Earth/cc-sessions/releases.atom";
+const RELEASE_TAG_PREFIX: &str = "https://github.com/Escape-Earth/cc-sessions/releases/tag/";
+const RELEASE_DOWNLOAD_PREFIX: &str =
+    "https://github.com/Escape-Earth/cc-sessions/releases/download/";
+const CHECKSUM_ASSET_NAME: &str = "SHA256SUMS";
 const UPDATE_DIR_PREFIX: &str = "cc-sessions-update-";
 const UPDATE_HELPER_FLAG: &str = "--cc-apply-update";
 
@@ -88,7 +91,19 @@ pub async fn check_app_update(
 ) -> AppResult<AppUpdateInfo> {
     let network = configured_update_network(&app, network)?;
     let release = fetch_latest_release(&network).await?;
-    build_update_info(&release, &install_context()?)
+    let context = install_context()?;
+    let mut info = build_update_info(&release, &context)?;
+    if info.can_auto_install {
+        if let Some(name) = info.asset_name.clone() {
+            if let Err(error) = published_checksum(&release.tag_name, &name, &network).await {
+                info.can_auto_install = false;
+                info.message = Some(format!(
+                    "已找到新版本，但无法读取校验文件，请打开 Release 页面下载。{error}"
+                ));
+            }
+        }
+    }
+    Ok(info)
 }
 
 #[tauri::command]
@@ -111,18 +126,22 @@ pub async fn install_app_update(
             "当前平台暂不支持应用内自动安装，请打开 Release 页面下载".to_string(),
         ));
     }
-    let asset =
-        select_update_asset(&release.assets, context.mode, &latest_version).ok_or_else(|| {
+    let mut asset = select_update_asset(&release.assets, context.mode, &latest_version)
+        .cloned()
+        .ok_or_else(|| {
             AppError::Other(format!(
                 "Release {} 中没有适用于 {} 的更新包",
                 release.tag_name,
                 context.mode.as_str()
             ))
         })?;
+    let checksum = published_checksum(&release.tag_name, &asset.name, &network).await?;
+    asset.size = checksum.size;
+    asset.digest = Some(format!("sha256:{}", checksum.sha256));
 
     let update_dir = update_temp_dir(&latest_version);
     fs::create_dir_all(&update_dir)?;
-    let download_path = download_asset(asset, &update_dir, &network).await?;
+    let download_path = download_asset(&asset, &update_dir, &network).await?;
 
     #[cfg(target_os = "windows")]
     windows::launch_update_helper(
@@ -276,33 +295,189 @@ fn update_client(network: &UpdateNetworkSettings, timeout: Duration) -> AppResul
 
 async fn fetch_latest_release(network: &UpdateNetworkSettings) -> AppResult<GithubRelease> {
     let client = update_client(network, Duration::from_secs(30))?;
-    fetch_release(&client, LATEST_RELEASE_API).await
+    fetch_latest_release_at(&client, RELEASES_FEED).await
 }
 
-async fn fetch_release(client: &reqwest::Client, api_url: &str) -> AppResult<GithubRelease> {
-    let response = client
-        .get(api_url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|error| {
-            AppError::Other(format!(
-                "检查 GitHub Release 失败，请检查网络或更新代理设置: {}",
-                error.without_url()
-            ))
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(AppError::Other(format!("GitHub Release 返回 {status}")));
-    }
-    let text = response.text().await.map_err(|error| {
+async fn fetch_latest_release_at(
+    client: &reqwest::Client,
+    feed_url: &str,
+) -> AppResult<GithubRelease> {
+    let xml = fetch_text(client, feed_url, 512 * 1024, "Release 订阅").await?;
+    parse_releases_feed(&xml)
+}
+
+struct PublishedChecksum {
+    size: u64,
+    sha256: String,
+}
+
+async fn published_checksum(
+    tag: &str,
+    asset_name: &str,
+    network: &UpdateNetworkSettings,
+) -> AppResult<PublishedChecksum> {
+    let client = update_client(network, Duration::from_secs(30))?;
+    let url = release_download_url(tag, CHECKSUM_ASSET_NAME)?;
+    let manifest = fetch_text(&client, &url, 64 * 1024, "校验文件").await?;
+    parse_checksum_manifest(&manifest, asset_name)
+}
+
+async fn fetch_text(
+    client: &reqwest::Client,
+    url: &str,
+    max_bytes: usize,
+    label: &str,
+) -> AppResult<String> {
+    let response = client.get(url).send().await.map_err(|error| {
         AppError::Other(format!(
-            "读取 GitHub Release 响应失败: {}",
+            "检查 GitHub {label}失败，请检查网络或更新代理设置: {}",
             error.without_url()
         ))
     })?;
-    serde_json::from_str(&text)
-        .map_err(|error| AppError::Other(format!("解析 GitHub Release 响应失败: {error}")))
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AppError::Other(format!("GitHub {label}返回 {status}")));
+    }
+    let bytes = response.bytes().await.map_err(|error| {
+        AppError::Other(format!("读取 GitHub {label}失败: {}", error.without_url()))
+    })?;
+    if bytes.len() > max_bytes {
+        return Err(AppError::Other(format!("GitHub {label}超出大小限制")));
+    }
+    String::from_utf8(bytes.to_vec())
+        .map_err(|_| AppError::Other(format!("GitHub {label}不是文本")))
+}
+
+fn parse_releases_feed(xml: &str) -> AppResult<GithubRelease> {
+    let start = xml
+        .find("<entry>")
+        .ok_or_else(|| AppError::Other("GitHub Release 订阅里没有版本".to_string()))?;
+    let rest = &xml[start..];
+    let end = rest
+        .find("</entry>")
+        .ok_or_else(|| AppError::Other("GitHub Release 订阅格式无效".to_string()))?;
+    let html_url = entry_tag_url(&rest[..end])?;
+    let tag_name = html_url
+        .rsplit('/')
+        .next()
+        .filter(|tag| is_release_tag(tag))
+        .ok_or_else(|| AppError::Other("GitHub Release 订阅里的版本号无效".to_string()))?
+        .to_string();
+    let version = normalize_version(&tag_name);
+    Ok(GithubRelease {
+        tag_name: tag_name.clone(),
+        html_url,
+        assets: release_assets(&tag_name, &version)?,
+    })
+}
+
+fn entry_tag_url(entry: &str) -> AppResult<String> {
+    let bytes = entry.as_bytes();
+    let mut index = 0;
+    while index + 6 < bytes.len() {
+        if bytes[index..].starts_with(b"href=") {
+            let quote = bytes[index + 5];
+            if quote == b'"' || quote == b'\'' {
+                let start = index + 6;
+                if let Some(end_offset) = bytes[start..].iter().position(|byte| *byte == quote) {
+                    let href = &entry[start..start + end_offset];
+                    if let Some(tag) = href.strip_prefix(RELEASE_TAG_PREFIX) {
+                        if is_release_tag(tag) {
+                            return Ok(href.to_string());
+                        }
+                    }
+                    index = start + end_offset + 1;
+                    continue;
+                }
+            }
+        }
+        index += 1;
+    }
+    Err(AppError::Other(
+        "GitHub Release 订阅里没有本仓库的版本地址".to_string(),
+    ))
+}
+
+fn is_release_tag(tag: &str) -> bool {
+    let Some(version) = tag.strip_prefix('v') else {
+        return false;
+    };
+    !version.is_empty()
+        && version.len() <= 64
+        && !version.starts_with('.')
+        && !version.ends_with('.')
+        && !version.contains("..")
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+}
+
+fn release_assets(tag: &str, version: &str) -> AppResult<Vec<GithubAsset>> {
+    [InstallMode::Portable, InstallMode::Nsis, InstallMode::Msi]
+        .into_iter()
+        .filter_map(|mode| expected_asset_name(mode, version, "x86_64"))
+        .map(|name| {
+            Ok(GithubAsset {
+                browser_download_url: release_download_url(tag, &name)?,
+                name,
+                size: 0,
+                digest: None,
+            })
+        })
+        .collect()
+}
+
+fn release_download_url(tag: &str, name: &str) -> AppResult<String> {
+    if !is_release_tag(tag) || !is_asset_name(name) {
+        return Err(AppError::Other("Release 下载地址无效".to_string()));
+    }
+    Ok(format!("{RELEASE_DOWNLOAD_PREFIX}{tag}/{name}"))
+}
+
+fn parse_checksum_manifest(manifest: &str, asset_name: &str) -> AppResult<PublishedChecksum> {
+    if !is_asset_name(asset_name) {
+        return Err(AppError::Other("更新包名称无效".to_string()));
+    }
+    let mut found = None;
+    for (index, raw) in manifest.lines().enumerate() {
+        let line = raw.trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split("  ");
+        let sha = parts.next().unwrap_or("");
+        let size_text = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let size = size_text.parse::<u64>().ok().filter(|size| *size > 0);
+        if parts.next().is_some() || !is_sha256_hex(sha) || size.is_none() || !is_asset_name(name) {
+            return Err(AppError::Other(format!(
+                "GitHub 校验文件第 {} 行无效",
+                index + 1
+            )));
+        }
+        if name == asset_name {
+            if found.is_some() {
+                return Err(AppError::Other("GitHub 校验文件有重复文件名".to_string()));
+            }
+            found = Some(PublishedChecksum {
+                size: size.unwrap(),
+                sha256: sha.to_ascii_lowercase(),
+            });
+        }
+    }
+    found.ok_or_else(|| AppError::Other(format!("校验文件中没有 {asset_name}")))
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn is_asset_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 180
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'+'))
 }
 
 fn update_download_url(original: &str, network: &UpdateNetworkSettings) -> AppResult<String> {
@@ -505,18 +680,9 @@ mod tests {
         let payload = b"verified synthetic update".to_vec();
         let original =
             "https://github.com/Escape-Earth/cc-sessions/releases/download/v9.0.0/test.exe";
-        let metadata = serde_json::json!({
-            "tag_name": "v9.0.0",
-            "html_url": "https://github.com/Escape-Earth/cc-sessions/releases/tag/v9.0.0",
-            "assets": [{
-                "name": "test.exe", "browser_download_url": original,
-                "size": payload.len(), "digest": format!("sha256:{}", hex::encode(Sha256::digest(&payload)))
-            }]
-        });
-        let (proxy, worker) = mock_update_server(vec![
-            (200, serde_json::to_vec(&metadata).unwrap()),
-            (200, payload.clone()),
-        ]);
+        let feed = br#"<feed><entry><link rel="alternate" type="text/html" href="https://github.com/Escape-Earth/cc-sessions/releases/tag/v9.0.0"/></entry></feed>"#;
+        let (proxy, worker) =
+            mock_update_server(vec![(200, feed.to_vec()), (200, payload.clone())]);
         let network = UpdateNetworkSettings {
             proxy_url: proxy,
             download_mirror: "http://mirror.invalid/gh/".into(),
@@ -525,19 +691,22 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         tauri::async_runtime::block_on(async {
             let client = update_client(&network, Duration::from_secs(5)).unwrap();
-            let release = fetch_release(&client, "http://api.invalid/releases/latest")
+            let release = fetch_latest_release_at(&client, "http://api.invalid/releases.atom")
                 .await
                 .unwrap();
             assert_eq!(release.tag_name, "v9.0.0");
-            let path = download_asset(&release.assets[0], &root, &network)
-                .await
-                .unwrap();
+            let mut update = release.assets[0].clone();
+            update.name = "test.exe".to_string();
+            update.browser_download_url = original.to_string();
+            update.size = payload.len() as u64;
+            update.digest = Some(format!("sha256:{}", hex::encode(Sha256::digest(&payload))));
+            let path = download_asset(&update, &root, &network).await.unwrap();
             assert_eq!(fs::read(path).unwrap(), payload);
         });
         assert_eq!(
             worker.join().unwrap(),
             vec![
-                "GET http://api.invalid/releases/latest".to_string(),
+                "GET http://api.invalid/releases.atom".to_string(),
                 format!("GET http://mirror.invalid/gh/{original}"),
             ]
         );
@@ -619,7 +788,35 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("更新代理设置"), "{error}");
-        assert_eq!(worker.join().unwrap(), vec!["CONNECT api.github.com:443"]);
+        assert_eq!(worker.join().unwrap(), vec!["CONNECT github.com:443"]);
+    }
+
+    #[test]
+    fn release_feed_uses_the_first_tag_and_known_download_names() {
+        let release = parse_releases_feed(
+            r#"<feed><entry><link href="https://example.invalid/releases/tag/v1.0.0"/><link href="https://github.com/Escape-Earth/cc-sessions/releases/tag/v0.7.5.1"/></entry><entry><link href="https://github.com/Escape-Earth/cc-sessions/releases/tag/v0.1.0"/></entry></feed>"#,
+        )
+        .unwrap();
+        assert_eq!(release.tag_name, "v0.7.5.1");
+        assert_eq!(
+            release.assets[0].browser_download_url,
+            "https://github.com/Escape-Earth/cc-sessions/releases/download/v0.7.5.1/cc-session-manager-portable-v0.7.5.1-windows.exe"
+        );
+        assert!(parse_releases_feed("<feed></feed>").is_err());
+        assert!(parse_releases_feed(
+            r#"<feed><entry><link href="https://github.com/other/cc-sessions/releases/tag/v1.0.0"/></entry></feed>"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn checksum_manifest_selects_one_valid_asset_line() {
+        let manifest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  12  CC.Sessions_0.7.5.1_x64-setup.exe\n";
+        let checksum =
+            parse_checksum_manifest(manifest, "CC.Sessions_0.7.5.1_x64-setup.exe").unwrap();
+        assert_eq!(checksum.size, 12);
+        assert!(parse_checksum_manifest(manifest, "../setup.exe").is_err());
+        assert!(parse_checksum_manifest("not a checksum\n", "setup.exe").is_err());
     }
 
     #[test]
