@@ -16,7 +16,8 @@ export function macGuiZipTarget(platform, version) {
   };
   const target = targets[platform];
   if (!target) throw new Error(`Unsupported macOS release platform: ${platform}`);
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) {
+  // 本仓库的修订号在第四位，例如 0.7.5.1。前三位仍是上游 semver。
+  if (!/^\d+\.\d+\.\d+(?:\.[1-9]\d*)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) {
     throw new Error(`Invalid release version: ${version}`);
   }
   return { ...target, assetName: `CC.Sessions_${version}_${target.assetArch}.app.zip` };

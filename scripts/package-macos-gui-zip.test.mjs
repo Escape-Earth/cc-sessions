@@ -15,6 +15,9 @@ test('GUI ZIP names and architecture checks cover both macOS runners', () => {
   assert.throws(() => macGuiZipTarget('macos-arm64', '../bad'), /Invalid release version/);
   assert.equal(macGuiZipTarget('macos-arm64', '0.7.3-rc.1+build.2').assetName,
     'CC.Sessions_0.7.3-rc.1+build.2_aarch64.app.zip');
+  assert.equal(macGuiZipTarget('macos-arm64', '0.7.5.1').assetName,
+    'CC.Sessions_0.7.5.1_aarch64.app.zip');
+  assert.throws(() => macGuiZipTarget('macos-arm64', '0.7.5.0'), /Invalid release version/);
 });
 
 test('both macOS jobs reject the wrong runner or binary architecture', () => {
