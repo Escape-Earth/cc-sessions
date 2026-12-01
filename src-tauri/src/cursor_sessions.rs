@@ -4,7 +4,8 @@
 //!
 //! - **IDE Composer**：`<cursor_dir>/globalStorage/state.vscdb`，绝大多数会话都在这里。
 //!   `composerHeaders` 表是权威列表，消息体散在 `cursorDiskKV` 的
-//!   `composerData:<id>`（有序气泡索引）与 `bubbleId:<会话>:<气泡>`（消息本体）里。
+//!   `bubbleId:<会话>:<气泡>`。旧版把气泡顺序放在 `composerData:<id>` 的
+//!   `fullConversationHeadersOnly`；新版改成 `composerConvHeaders:<id>:<页码>`。
 //! - **cursor-agent CLI**：`~/.cursor/chats`，由 [`crate::cursor_agent_store`] 解析。
 //!
 //! `~/.cursor/projects/*/agent-transcripts/*.jsonl` 是同一批会话的展示副本，既没有工具
@@ -264,7 +265,44 @@ pub(crate) fn bubble_counts<'a>(
             }
         }
     }
+    // 新版把同一份索引拆到 composerConvHeaders。有分页时以它为准，旧数组通常是空的。
+    for (id, count) in conv_header_counts(connection)? {
+        if count > 0 {
+            out.insert(id, count);
+        }
+    }
     Ok(out)
+}
+
+/// `composerConvHeaders:<会话>:<六位页码>` 里的气泡数，按会话相加。
+fn conv_header_counts(connection: &Connection) -> AppResult<HashMap<String, i64>> {
+    let mut statement = connection.prepare(
+        "SELECT key, json_array_length(value)
+         FROM cursorDiskKV
+         WHERE key >= 'composerConvHeaders:' AND key < 'composerConvHeaders;'",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?))
+    })?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (key, count) = row?;
+        let Some(id) = conv_header_session_id(&key) else {
+            continue;
+        };
+        *out.entry(id.to_string()).or_insert(0) += count.unwrap_or(0);
+    }
+    Ok(out)
+}
+
+fn conv_header_session_id(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix("composerConvHeaders:")?;
+    let (id, page) = rest.rsplit_once(':')?;
+    if id.is_empty() || page.is_empty() {
+        None
+    } else {
+        Some(id)
+    }
 }
 
 /// 会话体积的按需计算器。
@@ -522,7 +560,8 @@ pub fn preview_meta(locator: &str) -> AppResult<SessionMetaBrief> {
     })
 }
 
-/// 按 `fullConversationHeadersOnly` 记录的顺序展开会话气泡。
+/// 按气泡索引的顺序展开会话。新版读 `composerConvHeaders` 分页，旧版读
+/// `fullConversationHeadersOnly`。
 ///
 /// `stop_after` 给出调用方需要的事件条数，达到即停止读取后续气泡；`None` 表示全量。
 /// 一条气泡会产出 1~3 个事件，事件序号和气泡序号无法直接换算，所以只能顺序推进。
@@ -609,11 +648,12 @@ fn session_index(
     }
 
     let data = composer_data(connection, session)?;
-    let order = data
-        .get("fullConversationHeadersOnly")
-        .and_then(Value::as_array)
-        .map(|entries| entries.iter().map(bubble_ref).collect::<Vec<_>>())
-        .unwrap_or_default();
+    let order = conv_header_order(connection, session)?.unwrap_or_else(|| {
+        data.get("fullConversationHeadersOnly")
+            .and_then(Value::as_array)
+            .map(|entries| entries.iter().map(bubble_ref).collect::<Vec<_>>())
+            .unwrap_or_default()
+    });
     let index = Arc::new(SessionIndex {
         order,
         model: session_model(&data),
@@ -653,6 +693,47 @@ fn index_fingerprint(connection: &Connection, session: &str) -> AppResult<IndexF
         .flatten()
         .unwrap_or(0);
     Ok((updated, bytes))
+}
+
+fn conv_header_order(connection: &Connection, session: &str) -> AppResult<Option<Vec<BubbleRef>>> {
+    use rusqlite::types::Value as SqlValue;
+
+    let mut statement = connection.prepare(
+        "SELECT value FROM cursorDiskKV
+         WHERE key >= ?1 AND key < ?2
+         ORDER BY key",
+    )?;
+    let rows = statement.query_map(
+        [
+            format!("composerConvHeaders:{session}:"),
+            format!("composerConvHeaders:{session};"),
+        ],
+        |row| row.get::<_, SqlValue>(0),
+    )?;
+    let mut saw_page = false;
+    let mut order = Vec::new();
+    for row in rows {
+        saw_page = true;
+        let Some(bytes) = sql_bytes(row?) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        let Some(entries) = value.as_array() else {
+            continue;
+        };
+        order.extend(entries.iter().map(bubble_ref));
+    }
+    Ok(saw_page.then_some(order))
+}
+
+fn sql_bytes(value: rusqlite::types::Value) -> Option<Vec<u8>> {
+    match value {
+        rusqlite::types::Value::Text(text) => Some(text.into_bytes()),
+        rusqlite::types::Value::Blob(bytes) => Some(bytes),
+        _ => None,
+    }
 }
 
 fn bubble_ref(entry: &Value) -> BubbleRef {
@@ -1192,6 +1273,55 @@ mod tests {
         assert_eq!(
             validate_data_dir(&fixture.root, &fixture.root.join("agent"))?,
             1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn paged_conversation_headers_replace_the_legacy_index() -> AppResult<()> {
+        let fixture = fixture("paged-headers")?;
+        let connection = connect(&fixture)?;
+        insert_header(&connection, "paged", 0, 0, json!({ "name": "新格式" }))?;
+        insert_kv(
+            &connection,
+            "composerData:paged",
+            json!({"_v": 18, "fullConversationHeadersOnly": []}),
+        )?;
+        insert_kv(
+            &connection,
+            "composerConvHeaders:paged:000000",
+            json!([{"bubbleId": "b1", "type": 1}]),
+        )?;
+        insert_kv(
+            &connection,
+            "composerConvHeaders:paged:000001",
+            json!([{"bubbleId": "b2", "type": 2}]),
+        )?;
+        insert_kv(
+            &connection,
+            "bubbleId:paged:b1",
+            json!({"type": 1, "text": "第一页"}),
+        )?;
+        insert_kv(
+            &connection,
+            "bubbleId:paged:b2",
+            json!({"type": 2, "text": "第二页"}),
+        )?;
+        drop(connection);
+
+        let sessions = list_sessions(&fixture.root, &fixture.root.join("agent"))?;
+        assert_eq!(
+            sessions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            vec!["paged"]
+        );
+        let locator = encode_composer_locator(&state_db_path(&fixture.root), "paged")?;
+        let events = load_preview_events_from_locator(&locator)?;
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event.text_summary.as_str())
+                .collect::<Vec<_>>(),
+            vec!["第一页", "第二页"]
         );
         Ok(())
     }
