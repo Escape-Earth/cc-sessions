@@ -29,37 +29,62 @@ fn load_sessions(provider: &str, dirs: &ProviderDirs) -> AppResult<Vec<SessionSu
             &dirs.antigravity_app_path(),
         ),
         "all" => {
-            let mut out =
-                crate::sessions::list_sessions(Some("codex".into()), dirs.codex_dir.clone(), None)?;
-            out.extend(crate::claude_sessions::scan_sessions(&dirs.claude_path())?);
-            // 没装 / 没配某个 Agent 时按"零会话"处理，不让它拖垮整块统计。
+            let mut out = Vec::new();
+            // 任何一个 Agent 读失败都按"零会话"跳过，不能挡住其余来源。
+            append_provider_sessions(
+                &mut out,
+                "Codex",
+                crate::sessions::list_sessions(Some("codex".into()), dirs.codex_dir.clone(), None),
+            );
+            append_provider_sessions(
+                &mut out,
+                "Claude",
+                crate::claude_sessions::scan_sessions(&dirs.claude_path()),
+            );
             let opencode = dirs.opencode_path();
             if crate::opencode_sessions::database_path(&opencode).is_file() {
-                out.extend(crate::opencode_sessions::list_sessions(&opencode)?);
+                append_provider_sessions(
+                    &mut out,
+                    "OpenCode",
+                    crate::opencode_sessions::list_sessions(&opencode),
+                );
             }
             let cursor = dirs.cursor_path();
             let cursor_agent = dirs.cursor_agent_path();
             if crate::cursor_sessions::state_db_path(&cursor).is_file()
                 || crate::paths::cursor_agent_chats_dir(&cursor_agent).is_dir()
             {
-                out.extend(crate::cursor_sessions::list_sessions(
-                    &cursor,
-                    &cursor_agent,
-                )?);
+                append_provider_sessions(
+                    &mut out,
+                    "Cursor",
+                    crate::cursor_sessions::list_sessions(&cursor, &cursor_agent),
+                );
             }
             let antigravity = dirs.antigravity_path();
             let antigravity_app = dirs.antigravity_app_path();
             if crate::antigravity_sessions::has_store_data(&antigravity)
                 || crate::antigravity_sessions::has_store_data(&antigravity_app)
             {
-                out.extend(crate::antigravity_sessions::list_sessions(
-                    &antigravity,
-                    &antigravity_app,
-                )?);
+                append_provider_sessions(
+                    &mut out,
+                    "Antigravity",
+                    crate::antigravity_sessions::list_sessions(&antigravity, &antigravity_app),
+                );
             }
             Ok(out)
         }
         other => Err(AppError::Other(format!("不支持的 provider: {other}"))),
+    }
+}
+
+fn append_provider_sessions(
+    out: &mut Vec<SessionSummary>,
+    provider: &str,
+    result: AppResult<Vec<SessionSummary>>,
+) {
+    match result {
+        Ok(sessions) => out.extend(sessions),
+        Err(error) => eprintln!("全局统计跳过 {provider}：{error}"),
     }
 }
 
@@ -83,11 +108,19 @@ fn filter_sessions(
 fn filter_family_active_sessions(
     sessions: Vec<SessionSummary>,
     codex_dir: &str,
+    lenient: bool,
 ) -> AppResult<Vec<SessionSummary>> {
     if !sessions.iter().any(|session| session.provider == "codex") {
         return Ok(sessions);
     }
-    let store = crate::family::load(&PathBuf::from(codex_dir))?;
+    let store = match crate::family::load(&PathBuf::from(codex_dir)) {
+        Ok(store) => store,
+        Err(error) if lenient => {
+            eprintln!("全局统计跳过 Codex 分支过滤：{error}");
+            return Ok(sessions);
+        }
+        Err(error) => return Err(error),
+    };
     let mut out = Vec::with_capacity(sessions.len());
     for session in sessions {
         if session.provider != "codex" {
@@ -98,12 +131,20 @@ fn filter_family_active_sessions(
             out.push(session);
             continue;
         };
-        let family = store.families.get(family_id).ok_or_else(|| {
-            AppError::Other(format!(
+        let Some(family) = store.families.get(family_id) else {
+            if lenient {
+                eprintln!(
+                    "全局统计跳过 Codex 分支过滤：session_family 反向索引指向不存在的 family: session={} family={}",
+                    session.id, family_id
+                );
+                out.push(session);
+                continue;
+            }
+            return Err(AppError::Other(format!(
                 "session_family 反向索引指向不存在的 family: session={} family={}",
                 session.id, family_id
-            ))
-        })?;
+            )));
+        };
         if family.active_id == session.id {
             out.push(session);
         }
@@ -121,7 +162,7 @@ fn stat_sessions(
 ) -> AppResult<Vec<SessionSummary>> {
     let provider = provider_or_codex(provider);
     let sessions = load_sessions(&provider, &dirs)?;
-    let sessions = filter_family_active_sessions(sessions, &dirs.codex_dir)?;
+    let sessions = filter_family_active_sessions(sessions, &dirs.codex_dir, provider == "all")?;
     Ok(filter_sessions(
         sessions,
         from_ts,
@@ -596,6 +637,83 @@ mod tests {
         )?;
         assert_eq!(opencode_only.sessions_total, 1);
         assert_eq!(opencode_only.tokens_total, 23);
+
+        fs::remove_dir_all(root).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn all_provider_stats_survive_unreadable_codex_database() -> AppResult<()> {
+        let root = temp_dir("cc-session-manager-stats-no-codex-db");
+        create_claude_session(&root.join("claude"))?;
+
+        let dirs = stats_dirs(&root);
+        let kpi = stats_kpi(
+            Some("all".to_string()),
+            dirs.clone(),
+            None,
+            None,
+            Vec::new(),
+            false,
+        )?;
+        assert_eq!(kpi.sessions_total, 1);
+        assert_eq!(kpi.tokens_total, 7);
+
+        let codex_only = stats_kpi(
+            Some("codex".to_string()),
+            dirs,
+            None,
+            None,
+            Vec::new(),
+            false,
+        );
+        assert!(codex_only.is_err());
+
+        fs::remove_dir_all(root).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn all_provider_stats_survive_unreadable_other_stores() -> AppResult<()> {
+        let root = temp_dir("cc-session-manager-stats-bad-stores");
+        create_claude_session(&root.join("claude"))?;
+        let opencode = root.join("opencode");
+        fs::create_dir_all(&opencode)?;
+        fs::write(opencode.join("opencode.db"), "not a database")?;
+        let cursor_db = root.join("cursor").join("globalStorage");
+        fs::create_dir_all(&cursor_db)?;
+        fs::write(cursor_db.join("state.vscdb"), "not a database")?;
+
+        let dirs = stats_dirs(&root);
+        let kpi = stats_kpi(
+            Some("all".to_string()),
+            dirs.clone(),
+            None,
+            None,
+            Vec::new(),
+            false,
+        )?;
+        assert_eq!(kpi.sessions_total, 1);
+        assert_eq!(kpi.tokens_total, 7);
+
+        assert!(stats_kpi(
+            Some("opencode".to_string()),
+            dirs.clone(),
+            None,
+            None,
+            Vec::new(),
+            false,
+        )
+        .is_err());
+        assert!(stats_kpi(
+            Some("cursor".to_string()),
+            dirs,
+            None,
+            None,
+            Vec::new(),
+            false,
+        )
+        .is_err());
 
         fs::remove_dir_all(root).ok();
         Ok(())

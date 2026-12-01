@@ -115,30 +115,32 @@ export function StatsDashboard() {
     setHeatmap([]);
     setError(null);
 
-    const requiredDir =
-      provider === "claude"
-        ? settings.claude_dir
-        : provider === "opencode"
-          ? settings.opencode_dir
-          : provider === "cursor"
-            ? settings.cursor_dir
-            : provider === "antigravity"
-              ? settings.antigravity_dir
-              : settings.codex_dir;
-    if (!requiredDir) {
-      setLoading(false);
-      setError(
+    if (provider !== "all") {
+      const requiredDir =
         provider === "claude"
-          ? "尚未配置 Claude 目录"
+          ? settings.claude_dir
           : provider === "opencode"
-            ? "尚未配置 OpenCode 数据目录"
+            ? settings.opencode_dir
             : provider === "cursor"
-              ? "尚未配置 Cursor 用户数据目录"
+              ? settings.cursor_dir
               : provider === "antigravity"
-                ? "尚未配置 Antigravity CLI 目录"
-                : "尚未配置 Codex 目录",
-      );
-      return;
+                ? settings.antigravity_dir
+                : settings.codex_dir;
+      if (!requiredDir) {
+        setLoading(false);
+        setError(
+          provider === "claude"
+            ? "尚未配置 Claude 目录"
+            : provider === "opencode"
+              ? "尚未配置 OpenCode 数据目录"
+              : provider === "cursor"
+                ? "尚未配置 Cursor 用户数据目录"
+                : provider === "antigravity"
+                  ? "尚未配置 Antigravity CLI 目录"
+                  : "尚未配置 Codex 目录",
+        );
+        return;
+      }
     }
 
     const [from, to] = rangeToTs(range);
