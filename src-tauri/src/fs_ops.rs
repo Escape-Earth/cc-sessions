@@ -184,27 +184,55 @@ fn open_external(url: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub fn claude_resume_command(session_id: &str, cwd: Option<&str>) -> String {
-    if validate_resume_arguments(session_id, cwd).is_err() {
-        return String::new();
-    }
-    let cwd = cwd
-        .map(paths::strip_verbatim)
-        .filter(|value| !value.trim().is_empty());
-    let Some(cwd) = cwd else {
-        return format!("claude --resume {session_id}");
-    };
+/// 续聊命令模板可用的会话字段。空模板会换成当前系统的内置默认命令。
+#[derive(Debug, Clone, Default)]
+pub struct ResumeFields {
+    pub provider: String,
+    pub session_id: String,
+    pub session_key: String,
+    pub cwd: String,
+    pub title: String,
+    pub model: String,
+    pub git_branch: String,
+    pub rollout_path: String,
+    pub cwd_display: String,
+    pub source: String,
+    pub first_user_message: String,
+    pub agent_nickname: String,
+    pub agent_role: String,
+}
 
-    #[cfg(target_os = "windows")]
-    {
-        let quoted = cwd.replace('\'', "''");
-        format!("Set-Location -LiteralPath '{quoted}'; claude --resume {session_id}")
+pub fn default_resume_template(provider: &str) -> &'static str {
+    match provider {
+        "claude" => {
+            #[cfg(target_os = "windows")]
+            {
+                "Set-Location -LiteralPath ${SESSION_PATH}; claude --resume ${SESSION_ID}"
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                "cd -- ${SESSION_PATH} && claude --resume ${SESSION_ID}"
+            }
+        }
+        "opencode" => "opencode --session ${SESSION_ID}",
+        "cursor" | "cursor-agent" => "cursor-agent --resume ${SESSION_ID}",
+        "antigravity" => "agy --conversation ${SESSION_ID}",
+        _ => "codex resume ${SESSION_ID}",
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let quoted = cwd.replace('\'', "'\"'\"'");
-        format!("cd -- '{quoted}' && claude --resume {session_id}")
-    }
+}
+
+pub fn claude_resume_command(session_id: &str, cwd: Option<&str>) -> String {
+    render_resume_command(
+        "",
+        &ResumeFields {
+            provider: "claude".into(),
+            session_id: session_id.into(),
+            cwd: cwd.unwrap_or("").into(),
+            ..ResumeFields::default()
+        },
+        Some(true),
+    )
+    .unwrap_or_default()
 }
 
 pub fn resume_command_text(
@@ -212,18 +240,136 @@ pub fn resume_command_text(
     session_id: String,
     cwd: Option<String>,
 ) -> AppResult<String> {
-    validate_resume_arguments(&session_id, cwd.as_deref())?;
-    let text = match provider.as_deref().unwrap_or("codex") {
-        "codex" => format!("codex resume {}", session_id),
-        "claude" => claude_resume_command(&session_id, cwd.as_deref()),
-        "opencode" => format!("opencode --session {}", session_id),
-        // Cursor 的 IDE 会话没有命令行入口；只有 cursor-agent 的会话可以续聊，
-        // 具体命令在 SessionSummary.resume_command 里按会话给出。
-        "cursor" => String::new(),
-        "antigravity" => format!("agy --conversation {}", session_id),
-        other => return Err(AppError::Other(format!("不支持的 provider: {other}"))),
+    let provider = provider.unwrap_or_else(|| "codex".to_string());
+    render_resume_command(
+        "",
+        &ResumeFields {
+            provider,
+            session_id,
+            cwd: cwd.unwrap_or_default(),
+            ..ResumeFields::default()
+        },
+        None,
+    )
+}
+
+/// `available` 为 `Some(false)` 时不生成命令。Cursor IDE 会话没有命令行入口，调用方传 false。
+pub fn render_resume_command(
+    template: &str,
+    fields: &ResumeFields,
+    available: Option<bool>,
+) -> AppResult<String> {
+    let provider = fields.provider.as_str();
+    if available == Some(false) || (available.is_none() && provider == "cursor") {
+        return Ok(String::new());
+    }
+    validate_resume_arguments(&fields.session_id, Some(fields.cwd.as_str()).filter(|value| !value.is_empty()))?;
+    let template = template.trim();
+    let template = if template.is_empty() {
+        default_resume_template(provider)
+    } else {
+        template
     };
-    Ok(text)
+    if !matches!(
+        provider,
+        "codex" | "claude" | "opencode" | "cursor" | "cursor-agent" | "antigravity"
+    ) {
+        return Err(AppError::Other(format!("不支持的 provider: {provider}")));
+    }
+    let cwd = paths::strip_verbatim(&fields.cwd);
+    let cwd = cwd.trim();
+    if provider == "claude"
+        && cwd.is_empty()
+        && template == default_resume_template("claude")
+    {
+        return Ok(format!("claude --resume {}", fields.session_id));
+    }
+    Ok(substitute_resume_template(template, fields, cwd))
+}
+
+fn substitute_resume_template(template: &str, fields: &ResumeFields, cwd: &str) -> String {
+    let session_key = if fields.session_key.is_empty() {
+        fields.session_id.as_str()
+    } else {
+        fields.session_key.as_str()
+    };
+    let file = paths::strip_verbatim(&fields.rollout_path);
+    let values = [
+        ("SESSION_ID", plain(&fields.session_id)),
+        ("SESSION_KEY", plain(session_key)),
+        ("SESSION_PATH", quote_native(cwd)),
+        ("SESSION_PATH_RAW", plain(cwd)),
+        ("SESSION_PATH_PS", quote_powershell(cwd)),
+        ("SESSION_PATH_SH", quote_posix(cwd)),
+        ("SESSION_TITLE", plain(&fields.title)),
+        ("SESSION_TITLE_PS", quote_powershell(&fields.title)),
+        ("SESSION_TITLE_SH", quote_posix(&fields.title)),
+        ("SESSION_FILE", quote_native(&file)),
+        ("SESSION_FILE_RAW", plain(&file)),
+        ("SESSION_FILE_PS", quote_powershell(&file)),
+        ("SESSION_FILE_SH", quote_posix(&file)),
+        ("CWD_NAME", plain(&fields.cwd_display)),
+        ("PROVIDER", plain(&fields.provider)),
+        ("MODEL", plain(&fields.model)),
+        ("GIT_BRANCH", plain(&fields.git_branch)),
+        ("SOURCE", plain(&fields.source)),
+        ("FIRST_PROMPT", plain(&fields.first_user_message)),
+        ("FIRST_PROMPT_PS", quote_powershell(&fields.first_user_message)),
+        ("FIRST_PROMPT_SH", quote_posix(&fields.first_user_message)),
+        ("AGENT_NAME", plain(&fields.agent_nickname)),
+        ("AGENT_ROLE", plain(&fields.agent_role)),
+    ];
+
+    let mut out = String::with_capacity(template.len());
+    let chars: Vec<char> = template.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '$' && chars.get(index + 1) == Some(&'$') {
+            out.push('$');
+            index += 2;
+            continue;
+        }
+        if chars[index] == '$' && chars.get(index + 1) == Some(&'{') {
+            let start = index + 2;
+            if let Some(end) = chars[start..].iter().position(|ch| *ch == '}') {
+                let name: String = chars[start..start + end].iter().collect();
+                if let Some((_, value)) = values.iter().find(|(key, _)| *key == name) {
+                    out.push_str(value);
+                    index = start + end + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
+}
+
+fn plain(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect()
+}
+
+fn quote_powershell(value: &str) -> String {
+    format!("'{}'", plain(value).replace('\'', "''"))
+}
+
+fn quote_posix(value: &str) -> String {
+    format!("'{}'", plain(value).replace('\'', "'\"'\"'"))
+}
+
+fn quote_native(value: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        quote_powershell(value)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        quote_posix(value)
+    }
 }
 
 fn validate_resume_arguments(session_id: &str, cwd: Option<&str>) -> AppResult<()> {
@@ -261,8 +407,42 @@ pub fn copy_resume_command(
     provider: Option<String>,
     session_id: String,
     cwd: Option<String>,
+    session_key: Option<String>,
+    title: Option<String>,
+    model: Option<String>,
+    git_branch: Option<String>,
+    rollout_path: Option<String>,
+    cwd_display: Option<String>,
+    source: Option<String>,
+    first_user_message: Option<String>,
+    agent_nickname: Option<String>,
+    agent_role: Option<String>,
+    available: Option<bool>,
 ) -> AppResult<String> {
-    let text = resume_command_text(provider, session_id, cwd)?;
+    let provider = provider.unwrap_or_else(|| "codex".to_string());
+    let template = crate::settings::get_settings(app.clone())?
+        .resume_commands
+        .for_provider(&provider)
+        .to_string();
+    let text = render_resume_command(
+        &template,
+        &ResumeFields {
+            provider,
+            session_id,
+            session_key: session_key.unwrap_or_default(),
+            cwd: cwd.unwrap_or_default(),
+            title: title.unwrap_or_default(),
+            model: model.unwrap_or_default(),
+            git_branch: git_branch.unwrap_or_default(),
+            rollout_path: rollout_path.unwrap_or_default(),
+            cwd_display: cwd_display.unwrap_or_default(),
+            source: source.unwrap_or_default(),
+            first_user_message: first_user_message.unwrap_or_default(),
+            agent_nickname: agent_nickname.unwrap_or_default(),
+            agent_role: agent_role.unwrap_or_default(),
+        },
+        available,
+    )?;
     app.clipboard()
         .write_text(text.clone())
         .map_err(|e| AppError::Other(e.to_string()))?;
@@ -314,7 +494,10 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{claude_resume_command, read_preview_image, resume_command_text};
+    use super::{
+        claude_resume_command, read_preview_image, render_resume_command, resume_command_text,
+        ResumeFields,
+    };
 
     struct TestDir(PathBuf);
 
@@ -450,6 +633,40 @@ mod tests {
             command,
             "cd -- 'F:\\demo\\it'\"'\"'s-project' && claude --resume 019f8e89-c687-7ce5-9e82-5434fcc9f133"
         );
+    }
+
+    #[test]
+    fn custom_resume_template_replaces_known_variables_and_keeps_the_default() {
+        let fields = ResumeFields {
+            provider: "claude".into(),
+            session_id: "019f8e89-c687-7ce5-9e82-5434fcc9f133".into(),
+            cwd: r"F:\demo\it's-project".into(),
+            title: "标题\n下一行".into(),
+            model: "claude-sonnet".into(),
+            cwd_display: "it's-project".into(),
+            ..ResumeFields::default()
+        };
+        let rendered = render_resume_command("", &fields, Some(true)).expect("default template");
+        assert_eq!(
+            rendered,
+            claude_resume_command(&fields.session_id, Some(&fields.cwd))
+        );
+
+        let custom = render_resume_command(
+            "claude --resume ${SESSION_ID} --model ${MODEL} --dir ${SESSION_PATH_RAW} --title ${SESSION_TITLE} $${SESSION_ID} ${UNKNOWN}",
+            &fields,
+            Some(true),
+        )
+        .expect("custom template");
+        assert_eq!(
+            custom,
+            "claude --resume 019f8e89-c687-7ce5-9e82-5434fcc9f133 --model claude-sonnet --dir F:\\demo\\it's-project --title 标题 下一行 ${SESSION_ID} ${UNKNOWN}"
+        );
+        assert!(render_resume_command("cursor-agent --resume ${SESSION_ID}", &ResumeFields {
+            provider: "cursor".into(),
+            session_id: "agent-1".into(),
+            ..ResumeFields::default()
+        }, Some(false)).unwrap().is_empty());
     }
 
     #[test]

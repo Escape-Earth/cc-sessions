@@ -897,6 +897,7 @@ export function PreviewDialog({
         session.id,
         session.cwd,
         session.resume_command,
+        session,
       );
       toast.success(`已复制：${text}`);
     } catch (e: any) {

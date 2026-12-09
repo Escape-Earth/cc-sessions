@@ -18,6 +18,41 @@ impl Default for UpdateNetworkSettings {
     }
 }
 
+/// 各服务商的续聊命令模板。空字符串表示使用当前系统的内置默认模板。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ResumeCommandTemplates {
+    pub codex: String,
+    pub claude: String,
+    pub opencode: String,
+    pub cursor: String,
+    pub antigravity: String,
+}
+
+impl Default for ResumeCommandTemplates {
+    fn default() -> Self {
+        Self {
+            codex: String::new(),
+            claude: String::new(),
+            opencode: String::new(),
+            cursor: String::new(),
+            antigravity: String::new(),
+        }
+    }
+}
+
+impl ResumeCommandTemplates {
+    pub fn for_provider(&self, provider: &str) -> &str {
+        match provider {
+            "claude" => self.claude.as_str(),
+            "opencode" => self.opencode.as_str(),
+            "cursor" | "cursor-agent" => self.cursor.as_str(),
+            "antigravity" => self.antigravity.as_str(),
+            _ => self.codex.as_str(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub codex_dir: String,
@@ -41,6 +76,8 @@ pub struct Settings {
     pub preview_collapse_process: bool,
     #[serde(default)]
     pub update_network: UpdateNetworkSettings,
+    #[serde(default)]
+    pub resume_commands: ResumeCommandTemplates,
 }
 
 fn default_open_cmd() -> String {
@@ -95,6 +132,7 @@ impl Default for Settings {
             preview_only_messages: true,
             preview_collapse_process: true,
             update_network: UpdateNetworkSettings::default(),
+            resume_commands: ResumeCommandTemplates::default(),
         }
     }
 }

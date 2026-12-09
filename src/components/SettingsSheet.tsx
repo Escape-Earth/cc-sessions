@@ -22,11 +22,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { DangerDialog } from "@/components/DangerDialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { api, type DirValidation, type UpdateCheckResult } from "@/lib/api";
+import { api, type DirValidation, type ResumeCommandTemplates, type UpdateCheckResult } from "@/lib/api";
+import { defaultResumeTemplate, emptyResumeCommandTemplates, storedResumeTemplate } from "@/lib/resumeCommand";
 import { pickDirectoryPath } from "@/lib/dialog";
 import { isTauriRuntime } from "@/lib/runtime";
 import { useSettings } from "@/stores/settings";
@@ -52,6 +54,7 @@ export function SettingsSheet({ trigger }: Props) {
   const [backup, setBackup] = useState("");
   const [updateProxy, setUpdateProxy] = useState("");
   const [updateMirror, setUpdateMirror] = useState(DEFAULT_DOWNLOAD_MIRROR);
+  const [resumeCommands, setResumeCommands] = useState<ResumeCommandTemplates>(emptyResumeCommandTemplates);
   const [codexValidation, setCodexValidation] = useState<DirValidation | null>(null);
   const [claudeValidation, setClaudeValidation] = useState<DirValidation | null>(null);
   const [opencodeValidation, setOpenCodeValidation] = useState<DirValidation | null>(null);
@@ -74,6 +77,14 @@ export function SettingsSheet({ trigger }: Props) {
     setBackup(settings.backup_dir);
     setUpdateProxy(settings.update_network?.proxy_url ?? "");
     setUpdateMirror(settings.update_network?.download_mirror ?? DEFAULT_DOWNLOAD_MIRROR);
+    const stored = settings.resume_commands ?? emptyResumeCommandTemplates();
+    setResumeCommands({
+      codex: stored.codex || defaultResumeTemplate("codex"),
+      claude: stored.claude || defaultResumeTemplate("claude"),
+      opencode: stored.opencode || defaultResumeTemplate("opencode"),
+      cursor: stored.cursor || defaultResumeTemplate("cursor"),
+      antigravity: stored.antigravity || defaultResumeTemplate("antigravity"),
+    });
   }, [settings]);
 
   useEffect(() => {
@@ -184,6 +195,13 @@ export function SettingsSheet({ trigger }: Props) {
       antigravity_dir: antigravity,
       backup_dir: backup,
       update_network: updateNetwork(),
+      resume_commands: {
+        codex: storedResumeTemplate(resumeCommands.codex, "codex"),
+        claude: storedResumeTemplate(resumeCommands.claude, "claude"),
+        opencode: storedResumeTemplate(resumeCommands.opencode, "opencode"),
+        cursor: storedResumeTemplate(resumeCommands.cursor, "cursor"),
+        antigravity: storedResumeTemplate(resumeCommands.antigravity, "antigravity"),
+      },
     });
     toast.success("设置已保存");
     await load();
@@ -339,6 +357,77 @@ export function SettingsSheet({ trigger }: Props) {
               推荐放在 Codex 或 Claude 目录外，避免把备份目录再次纳入备份。
             </p>
           </DirField>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div>
+              <Label className="text-sm font-medium">续聊命令</Label>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                点 Resume 时按模板生成命令。
+                <code className="mx-0.5">${"{SESSION_ID}"}</code>
+                是续聊 id，
+                <code className="mx-0.5">${"{SESSION_KEY}"}</code>
+                是列表里的会话 id，
+                <code className="mx-0.5">${"{SESSION_PATH}"}</code>
+                是已经按当前系统加好引号的项目目录，
+                <code className="mx-0.5">${"{SESSION_PATH_RAW}"}</code>
+                是原始路径。另外还有
+                <code className="mx-0.5">${"{SESSION_PATH_PS}"}</code>
+                <code className="mx-0.5">${"{SESSION_PATH_SH}"}</code>
+                <code className="mx-0.5">${"{SESSION_TITLE}"}</code>
+                <code className="mx-0.5">${"{SESSION_TITLE_PS}"}</code>
+                <code className="mx-0.5">${"{SESSION_TITLE_SH}"}</code>
+                <code className="mx-0.5">${"{SESSION_FILE}"}</code>
+                <code className="mx-0.5">${"{SESSION_FILE_RAW}"}</code>
+                <code className="mx-0.5">${"{CWD_NAME}"}</code>
+                <code className="mx-0.5">${"{PROVIDER}"}</code>
+                <code className="mx-0.5">${"{MODEL}"}</code>
+                <code className="mx-0.5">${"{GIT_BRANCH}"}</code>
+                <code className="mx-0.5">${"{SOURCE}"}</code>
+                <code className="mx-0.5">${"{FIRST_PROMPT}"}</code>
+                <code className="mx-0.5">${"{AGENT_NAME}"}</code>
+                <code className="mx-0.5">${"{AGENT_ROLE}"}</code>
+                。写 <code>$${"{SESSION_ID}"}</code> 会保留字面量。Cursor 模板只用于 cursor-agent 会话。
+              </p>
+            </div>
+            {([
+              ["codex", "Codex"],
+              ["claude", "Claude"],
+              ["opencode", "OpenCode"],
+              ["cursor", "Cursor"],
+              ["antigravity", "Antigravity"],
+            ] as const).map(([provider, label]) => (
+              <div key={provider} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor={`resume-${provider}`} className="text-xs">{label}</Label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-xs"
+                    onClick={() => setResumeCommands((current) => ({
+                      ...current,
+                      [provider]: defaultResumeTemplate(provider),
+                    }))}
+                  >
+                    恢复默认
+                  </Button>
+                </div>
+                <Textarea
+                  id={`resume-${provider}`}
+                  aria-label={`${label} 续聊命令`}
+                  value={resumeCommands[provider]}
+                  onChange={(event) => setResumeCommands((current) => ({
+                    ...current,
+                    [provider]: event.target.value,
+                  }))}
+                  className="min-h-[52px] font-mono text-xs"
+                  spellCheck={false}
+                />
+              </div>
+            ))}
+          </div>
 
           <Separator />
 

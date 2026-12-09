@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { copyText } from "@/lib/clipboard";
 import { isTauriRuntime, isWebRuntime, webuiApiToken } from "@/lib/runtime";
+import { resumeCommandArgs, resumeCommandAvailable, resumeSessionId } from "@/lib/resumeCommand";
 import { compareVersions, normalizeVersion } from "@/lib/version";
 import { cleanSessionBusyErrors, sessionBusyMessages } from "@/lib/session-activity";
 
@@ -52,6 +53,14 @@ export type UpdateNetworkSettings = {
   download_mirror: string;
 };
 
+export type ResumeCommandTemplates = {
+  codex: string;
+  claude: string;
+  opencode: string;
+  cursor: string;
+  antigravity: string;
+};
+
 export type Settings = {
   codex_dir: string;
   claude_dir: string;
@@ -65,6 +74,8 @@ export type Settings = {
   /** true = 过程消息默认全部收起；false = 默认全部展开。 */
   preview_collapse_process: boolean;
   update_network: UpdateNetworkSettings;
+  /** 空字符串表示使用当前系统的内置默认模板。 */
+  resume_commands?: ResumeCommandTemplates;
 };
 
 export type DirValidation = {
@@ -1481,23 +1492,52 @@ export const api = {
    * 光靠 provider 推不出来，必须用会话自己带的那一条。
    */
   copyResumeCommand: async (
-    provider: SessionProvider,
+    provider: SessionProvider | string,
     sessionId: string,
     cwd?: string,
     precomputed?: string,
+    session?: {
+      id?: string;
+      title?: string;
+      model?: string | null;
+      git_branch?: string | null;
+      rollout_path?: string;
+      cwd_display?: string;
+      source?: string | null;
+      first_user_message?: string;
+      agent_nickname?: string | null;
+      agent_role?: string | null;
+      resume_command?: string;
+    },
   ) => {
-    const explicit = precomputed?.trim();
-    if (explicit) {
-      await copyText(explicit);
-      return explicit;
-    }
+    const source = {
+      provider,
+      id: session?.id ?? sessionId,
+      cwd,
+      title: session?.title,
+      model: session?.model,
+      git_branch: session?.git_branch,
+      rollout_path: session?.rollout_path,
+      cwd_display: session?.cwd_display,
+      source: session?.source,
+      first_user_message: session?.first_user_message,
+      agent_nickname: session?.agent_nickname,
+      agent_role: session?.agent_role,
+      resume_command: session?.resume_command ?? precomputed,
+    };
+    const args = {
+      ...resumeCommandArgs(source),
+      sessionId: resumeSessionId(source),
+      available: resumeCommandAvailable(source),
+    };
+    if (!args.available) throw new Error("该会话没有可续聊的命令行入口");
     if (isWebRuntime()) {
-      const text = await invokeCommand<string>("copy_resume_command", { provider, sessionId, cwd });
+      const text = await invokeCommand<string>("copy_resume_command", args);
       if (!text) throw new Error("该会话没有可续聊的命令行入口");
       await copyText(text);
       return text;
     }
-    const text = await invokeCommand<string>("copy_resume_command", { provider, sessionId, cwd });
+    const text = await invokeCommand<string>("copy_resume_command", args);
     if (!text) throw new Error("该会话没有可续聊的命令行入口");
     return text;
   },

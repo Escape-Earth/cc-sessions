@@ -615,7 +615,7 @@ export default function SessionsRoute({ provider = "codex" }: { provider?: Sessi
 
   const onCopyResume = useCallback(async (s: SessionSummary) => {
     try {
-      const text = await api.copyResumeCommand(s.provider, s.id, s.cwd, s.resume_command);
+      const text = await api.copyResumeCommand(s.provider, s.id, s.cwd, s.resume_command, s);
       toast.success("已复制：" + text);
     } catch (e: any) {
       toast.error("复制失败：" + String(e?.message ?? e));
