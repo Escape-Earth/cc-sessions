@@ -394,7 +394,10 @@ mod tests {
 
         assert!(settings.preview_only_messages);
         assert!(settings.preview_collapse_process);
-        assert_eq!(settings.resume_commands, crate::models::ResumeCommandTemplates::default());
+        assert_eq!(
+            settings.resume_commands,
+            crate::models::ResumeCommandTemplates::default()
+        );
         assert_eq!(
             settings.opencode_dir,
             paths::default_opencode_dir().to_string_lossy()

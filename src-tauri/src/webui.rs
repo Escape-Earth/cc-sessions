@@ -548,11 +548,9 @@ fn dispatch_invoke(state: &WebuiState, command: &str, args: Value) -> AppResult<
         "open_repository_page" => to_result_value(fs_ops::open_repository_page()),
         "copy_resume_command" => {
             let settings = state.settings.lock().unwrap_or_else(|err| err.into_inner());
-            let provider = opt_string_arg(&args, "provider")?.unwrap_or_else(|| "codex".to_string());
-            let template = settings
-                .resume_commands
-                .for_provider(&provider)
-                .to_string();
+            let provider =
+                opt_string_arg(&args, "provider")?.unwrap_or_else(|| "codex".to_string());
+            let template = settings.resume_commands.for_provider(&provider).to_string();
             drop(settings);
             to_result_value(fs_ops::render_resume_command(
                 &template,
@@ -567,7 +565,8 @@ fn dispatch_invoke(state: &WebuiState, command: &str, args: Value) -> AppResult<
                     rollout_path: opt_string_arg(&args, "rolloutPath")?.unwrap_or_default(),
                     cwd_display: opt_string_arg(&args, "cwdDisplay")?.unwrap_or_default(),
                     source: opt_string_arg(&args, "source")?.unwrap_or_default(),
-                    first_user_message: opt_string_arg(&args, "firstUserMessage")?.unwrap_or_default(),
+                    first_user_message: opt_string_arg(&args, "firstUserMessage")?
+                        .unwrap_or_default(),
                     agent_nickname: opt_string_arg(&args, "agentNickname")?.unwrap_or_default(),
                     agent_role: opt_string_arg(&args, "agentRole")?.unwrap_or_default(),
                 },

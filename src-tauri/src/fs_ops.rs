@@ -263,7 +263,10 @@ pub fn render_resume_command(
     if available == Some(false) || (available.is_none() && provider == "cursor") {
         return Ok(String::new());
     }
-    validate_resume_arguments(&fields.session_id, Some(fields.cwd.as_str()).filter(|value| !value.is_empty()))?;
+    validate_resume_arguments(
+        &fields.session_id,
+        Some(fields.cwd.as_str()).filter(|value| !value.is_empty()),
+    )?;
     let template = template.trim();
     let template = if template.is_empty() {
         default_resume_template(provider)
@@ -278,10 +281,7 @@ pub fn render_resume_command(
     }
     let cwd = paths::strip_verbatim(&fields.cwd);
     let cwd = cwd.trim();
-    if provider == "claude"
-        && cwd.is_empty()
-        && template == default_resume_template("claude")
-    {
+    if provider == "claude" && cwd.is_empty() && template == default_resume_template("claude") {
         return Ok(format!("claude --resume {}", fields.session_id));
     }
     Ok(substitute_resume_template(template, fields, cwd))
@@ -314,7 +314,10 @@ fn substitute_resume_template(template: &str, fields: &ResumeFields, cwd: &str) 
         ("GIT_BRANCH", plain(&fields.git_branch)),
         ("SOURCE", plain(&fields.source)),
         ("FIRST_PROMPT", plain(&fields.first_user_message)),
-        ("FIRST_PROMPT_PS", quote_powershell(&fields.first_user_message)),
+        (
+            "FIRST_PROMPT_PS",
+            quote_powershell(&fields.first_user_message),
+        ),
         ("FIRST_PROMPT_SH", quote_posix(&fields.first_user_message)),
         ("AGENT_NAME", plain(&fields.agent_nickname)),
         ("AGENT_ROLE", plain(&fields.agent_role)),
@@ -662,11 +665,17 @@ mod tests {
             custom,
             "claude --resume 019f8e89-c687-7ce5-9e82-5434fcc9f133 --model claude-sonnet --dir F:\\demo\\it's-project --title 标题 下一行 ${SESSION_ID} ${UNKNOWN}"
         );
-        assert!(render_resume_command("cursor-agent --resume ${SESSION_ID}", &ResumeFields {
-            provider: "cursor".into(),
-            session_id: "agent-1".into(),
-            ..ResumeFields::default()
-        }, Some(false)).unwrap().is_empty());
+        assert!(render_resume_command(
+            "cursor-agent --resume ${SESSION_ID}",
+            &ResumeFields {
+                provider: "cursor".into(),
+                session_id: "agent-1".into(),
+                ..ResumeFields::default()
+            },
+            Some(false)
+        )
+        .unwrap()
+        .is_empty());
     }
 
     #[test]
