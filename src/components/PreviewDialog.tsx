@@ -18,8 +18,6 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { JsonView, defaultStyles } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
@@ -31,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HighlightedMarkdown, HighlightedText, PreviewSearchProvider } from "@/components/previewSearch";
 import { UserMessageContent } from "@/components/UserMessageContent";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1275,6 +1274,7 @@ export function PreviewDialog({
   };
 
   return (
+    <PreviewSearchProvider query={deferredFilter.trim()}>
     <>
     <Dialog open={open} onOpenChange={(next) => !mutating && onOpenChange(next)}>
       <DialogContent
@@ -1678,6 +1678,7 @@ export function PreviewDialog({
       onRestore={(snapshotName) => void restoreSnapshot(snapshotName)}
     />
     </>
+    </PreviewSearchProvider>
   );
 }
 
@@ -1722,7 +1723,7 @@ function EventBubble({ e, actions }: { e: PreviewEvent; actions: NodeActionSet }
   const ts = formatTimeString(e.timestamp);
 
   if (e.kind === "turn_error") {
-    return <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm"><strong>本轮未完成</strong><div className="mt-1 break-words">{e.text_summary}</div><div className="mt-1 text-xs text-muted-foreground">{ts}</div></div>;
+    return <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm"><strong>本轮未完成</strong><div className="mt-1 break-words"><HighlightedText text={e.text_summary} /></div><div className="mt-1 text-xs text-muted-foreground">{ts}</div></div>;
   }
 
   if (e.role === "subagent") {
@@ -1844,7 +1845,7 @@ function SubagentEventBubble({
             <span className="shrink-0 font-medium">{subagentEventLabel(e)}</span>
             {e.text_summary && (
               <span className="min-w-0 flex-1 break-words text-muted-foreground">
-                {e.text_summary}
+                <HighlightedText text={e.text_summary} />
               </span>
             )}
             {eventTime && (
@@ -1892,7 +1893,7 @@ function EventMessageBubble({
             <span className="shrink-0 font-medium">{eventMessageLabel(e)}</span>
             <EventSourceBadge e={e} />
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {e.text_summary || ""}
+              <HighlightedText text={e.text_summary || ""} />
             </span>
             {ts && <span className="shrink-0 font-mono text-muted-foreground/70">{ts}</span>}
           </button>
@@ -1972,7 +1973,7 @@ function EmbeddedTranscriptBubble({
 
           {prompt.request && (
             <div className="chat-md max-w-full rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-primary-foreground">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{prompt.request}</ReactMarkdown>
+              <HighlightedMarkdown>{prompt.request}</HighlightedMarkdown>
             </div>
           )}
 
@@ -1987,7 +1988,7 @@ function EmbeddedTranscriptBubble({
 
           {open && (
             <pre className="max-h-80 max-w-full overflow-auto rounded-md border bg-card p-3 text-left font-mono text-xs leading-relaxed text-card-foreground">
-              {prompt.transcript}
+              <HighlightedText text={prompt.transcript} />
             </pre>
           )}
         </div>
@@ -2034,18 +2035,18 @@ function DiffCommentBubble({
               >
                 {comment.context && (
                   <p className="mb-2 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                    {comment.context}
+                    <HighlightedText text={comment.context} />
                   </p>
                 )}
                 <div className="chat-md font-medium">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{comment.body}</ReactMarkdown>
+                  <HighlightedMarkdown>{comment.body}</HighlightedMarkdown>
                 </div>
               </div>
             ))}
 
             {prompt.request && (
               <div className="chat-md max-w-full rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-primary-foreground">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{prompt.request}</ReactMarkdown>
+                <HighlightedMarkdown>{prompt.request}</HighlightedMarkdown>
               </div>
             )}
           </div>
@@ -2077,7 +2078,7 @@ function AssistantBubble({
           <NodeActionButtons event={e} actions={actions} />
         </div>
         <div className="chat-md max-w-full rounded-2xl rounded-tl-sm border bg-card px-4 py-3 text-card-foreground shadow-sm">
-          {text ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown> : (
+          {text ? <HighlightedMarkdown>{text}</HighlightedMarkdown> : (
             <span className="italic text-muted-foreground">(空消息)</span>
           )}
         </div>
@@ -2108,7 +2109,7 @@ function ReasoningBubble({ e, ts, actions }: { e: PreviewEvent; ts: string; acti
         </div>
         {open && text && (
           <pre className="mt-1.5 whitespace-pre-wrap break-words rounded-md border border-dashed bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
-            {text}
+            <HighlightedText text={text} />
           </pre>
         )}
       </div>
@@ -2137,9 +2138,9 @@ function ToolBubble({ e, ts, actions }: { e: PreviewEvent; ts: string; actions: 
           >
             <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", open && "rotate-180")} />
             <span className="font-medium">{isCall ? "工具调用" : "工具返回"}</span>
-            <span className="truncate font-mono text-muted-foreground">{e.kind}</span>
+            <span className="truncate font-mono text-muted-foreground"><HighlightedText text={e.kind} /></span>
             <span className="ml-auto min-w-0 flex-1 truncate text-muted-foreground">
-              {e.text_summary || ""}
+              <HighlightedText text={e.text_summary || ""} />
             </span>
             {ts && <span className="shrink-0 font-mono text-muted-foreground/70">{ts}</span>}
           </button>
@@ -2165,9 +2166,9 @@ function MetaLine({ e, ts, actions }: { e: PreviewEvent; ts: string; actions: No
       <div className="h-px flex-1 bg-border" />
       <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
         <Badge variant="outline" className="h-5 font-normal">
-          {e.kind}
+          <HighlightedText text={e.kind} />
         </Badge>
-        {e.text_summary && <span className="truncate">{e.text_summary}</span>}
+        {e.text_summary && <span className="truncate"><HighlightedText text={e.text_summary} /></span>}
         {ts && <span className="font-mono">{ts}</span>}
         <NodeActionButtons event={e} actions={actions} />
       </div>
@@ -2193,7 +2194,7 @@ function DefaultBubble({ e, ts, actions }: { e: PreviewEvent; ts: string; action
             <Badge variant="outline" className="h-5 font-normal capitalize">
               {e.role}
             </Badge>
-            <span className="truncate font-mono text-muted-foreground">{e.kind}</span>
+            <span className="truncate font-mono text-muted-foreground"><HighlightedText text={e.kind} /></span>
             {ts && <span className="ml-auto shrink-0 font-mono text-muted-foreground/70">{ts}</span>}
           </button>
           <NodeActionButtons event={e} actions={actions} />

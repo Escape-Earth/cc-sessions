@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronDown, FileText } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { HighlightedMarkdown, HighlightedText } from "@/components/previewSearch";
 import { LocalImageAttachments } from "@/components/LocalImageAttachments";
 import { parseUserMessageAttachments, type LocalImageAttachment } from "@/lib/messageAttachments";
 import { parseUserQuestionReply } from "@/lib/previewEvent";
@@ -28,16 +27,16 @@ export function UserMessageContent({ text, nativeImages }: {
           <dl className="space-y-4">
             {replies.map((reply, index) => (
               <div key={index} className="space-y-1.5">
-                <dt className="whitespace-pre-wrap break-words text-xs leading-relaxed opacity-80">{reply.question}</dt>
+                <dt className="whitespace-pre-wrap break-words text-xs leading-relaxed opacity-80"><HighlightedText text={reply.question} /></dt>
                 <dd className="whitespace-pre-wrap break-words border-l-2 border-primary-foreground/50 pl-3 text-sm font-medium leading-relaxed">
-                  {reply.answer || "（未填写回答）"}
+                  {reply.answer ? <HighlightedText text={reply.answer} /> : "（未填写回答）"}
                 </dd>
               </div>
             ))}
           </dl>
         </section>
       ) : message.markdown ? (
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.markdown}</ReactMarkdown>
+        <HighlightedMarkdown>{message.markdown}</HighlightedMarkdown>
       ) : message.images.length === 0 && message.files.length === 0 ? (
         <span className="italic opacity-70">(空消息)</span>
       ) : null}
@@ -47,7 +46,7 @@ export function UserMessageContent({ text, nativeImages }: {
             <div key={`${file.path}:${index}`} title={file.path}
               className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-primary-foreground/25 bg-primary-foreground/10 px-3 py-2 text-xs">
               <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">{file.name}</span>
+              <span className="truncate"><HighlightedText text={file.name} /></span>
             </div>
           ))}
         </div>
@@ -60,7 +59,7 @@ export function UserMessageContent({ text, nativeImages }: {
             <ChevronDown className={`h-3 w-3 transition-transform ${showOriginal ? "rotate-180" : ""}`} aria-hidden="true" />
             {showOriginal ? "收起原始消息" : "查看原始消息"}
           </button>
-          {showOriginal && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background/10 p-2 font-mono text-[11px] leading-relaxed">{text}</pre>}
+          {showOriginal && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background/10 p-2 font-mono text-[11px] leading-relaxed"><HighlightedText text={text} /></pre>}
         </div>
       )}
     </>
